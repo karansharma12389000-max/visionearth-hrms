@@ -9,7 +9,7 @@
 // ✅ Any-language address (no filtering)
 // ✅ Location logic in ../../utils/locationService
 // ✅ ⏻ End Session button — full session wipe (SVG icon, works on all phones)
-// ➕ ADDED: Salary Slip quick action (5-in-a-row layout)
+// ➕ ADDED: Salary Slip quick action
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -501,6 +501,84 @@ export const Dashboard = () => {
   })();
 
   // ============================================
+  // QUICK ACTIONS CONFIG
+  // ============================================
+  const quickActions = [
+    {
+      label: 'Attendance',
+      path: '/attendance',
+      gradient: 'linear-gradient(135deg, #10B981 0%, #059669 100%)',
+      tint: 'rgba(16, 185, 129, 0.25)',
+      accent: '#10B981',
+      icon: (
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="4" y="4.5" width="16" height="16" rx="3.5" />
+          <path d="M8.5 2.5v4M15.5 2.5v4M4 10h16" />
+          <path d="M9 15l2 2 4-4" strokeWidth="2.4" />
+        </svg>
+      ),
+    },
+    {
+      label: 'Report',
+      path: '/report',
+      gradient: 'linear-gradient(135deg, #3B82F6 0%, #2563EB 100%)',
+      tint: 'rgba(59, 130, 246, 0.25)',
+      accent: '#3B82F6',
+      icon: (
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 20V11" />
+          <path d="M10 20V5" />
+          <path d="M16 20v-6" />
+          <path d="M22 20H2" />
+        </svg>
+      ),
+    },
+    {
+      label: 'Leave',
+      path: '/leave',
+      gradient: 'linear-gradient(135deg, #F59E0B 0%, #D97706 100%)',
+      tint: 'rgba(245, 158, 11, 0.25)',
+      accent: '#F59E0B',
+      icon: (
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="5" width="18" height="16" rx="3" />
+          <path d="M3 10h18M8 2.5v4M16 2.5v4" />
+          <circle cx="12" cy="15.5" r="2" fill="#FFFFFF" stroke="none" />
+        </svg>
+      ),
+    },
+    {
+      label: 'Salary Slip',
+      path: '/salary-slip',
+      gradient: 'linear-gradient(135deg, #EAB308 0%, #CA8A04 100%)',
+      tint: 'rgba(234, 179, 8, 0.25)',
+      accent: '#EAB308',
+      icon: (
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+          <line x1="16" y1="13" x2="8" y2="13" />
+          <line x1="16" y1="17" x2="8" y2="17" />
+          <polyline points="10 9 9 9 8 9" />
+        </svg>
+      ),
+    },
+    {
+      label: 'Profile',
+      path: '/profile',
+      gradient: 'linear-gradient(135deg, #8B5CF6 0%, #7C3AED 100%)',
+      tint: 'rgba(139, 92, 246, 0.25)',
+      accent: '#8B5CF6',
+      icon: (
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="8" r="4.2" />
+          <path d="M4 21c0-4.4 3.6-7.5 8-7.5s8 3.1 8 7.5" />
+        </svg>
+      ),
+    },
+  ];
+
+  // ============================================
   // RENDER
   // ============================================
   return (
@@ -778,42 +856,45 @@ export const Dashboard = () => {
         </div>
       )}
 
-      {/* STATUS CARD */}
+      {/* STATUS CARD - PREMIUM REDESIGN */}
       <div style={{ padding: '0 16px 16px' }}>
         <div
           style={{
-            padding: '18px 18px',
+            padding: '20px 22px',
             background: isCheckedIn
               ? dark
-                ? 'linear-gradient(135deg, #064E3B 0%, #065F46 100%)'
-                : 'linear-gradient(135deg, #10B981 0%, #059669 100%)'
+                ? 'linear-gradient(135deg, #047857 0%, #064E3B 100%)'
+                : 'linear-gradient(135deg, #10B981 0%, #047857 100%)'
               : isOnLeave
               ? dark
-                ? 'linear-gradient(135deg, #1E3A8A 0%, #1E40AF 100%)'
+                ? 'linear-gradient(135deg, #1E40AF 0%, #1E3A8A 100%)'
                 : 'linear-gradient(135deg, #3B82F6 0%, #2563EB 100%)'
               : dark
               ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)'
               : 'linear-gradient(135deg, #FFFFFF 0%, #F8FAFC 100%)',
-            borderRadius: THEME.radiusXl,
+            borderRadius: '24px',
             border: isCheckedIn || isOnLeave
               ? 'none'
               : `1px solid ${dark ? 'rgba(255,255,255,0.05)' : THEME.border}`,
             boxShadow: isCheckedIn
-              ? '0 8px 24px rgba(16,185,129,0.35)'
+              ? '0 10px 30px rgba(16,185,129,0.35)'
               : isOnLeave
-              ? '0 8px 24px rgba(59,130,246,0.35)'
+              ? '0 10px 30px rgba(59,130,246,0.35)'
               : dark
               ? '0 4px 20px rgba(0,0,0,0.3)'
               : '0 4px 20px rgba(0,0,0,0.05)',
             display: 'flex',
             alignItems: 'center',
-            gap: '14px',
+            gap: '16px',
+            position: 'relative',
+            overflow: 'hidden',
           }}
         >
+          {/* Frosted Icon Circle */}
           <div
             style={{
-              width: '52px',
-              height: '52px',
+              width: '56px',
+              height: '56px',
               borderRadius: '50%',
               background:
                 isCheckedIn || isOnLeave
@@ -822,63 +903,70 @@ export const Dashboard = () => {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              fontSize: '24px',
+              fontSize: '26px',
               flexShrink: 0,
               color: isCheckedIn || isOnLeave ? '#FFFFFF' : statusColor,
               fontWeight: 900,
+              backdropFilter: isCheckedIn || isOnLeave ? 'blur(4px)' : 'none',
             }}
           >
             {statusIcon}
           </div>
 
           <div style={{ flex: 1, minWidth: 0 }}>
+            {/* Uppercase Mini Label */}
             <div
               style={{
                 fontSize: '11px',
                 color: isCheckedIn || isOnLeave
-                  ? 'rgba(255,255,255,0.75)'
+                  ? 'rgba(255,255,255,0.8)'
                   : textSecondary,
                 marginBottom: '2px',
-                fontWeight: 600,
-                letterSpacing: '0.3px',
+                fontWeight: 700,
+                letterSpacing: '1px',
                 textTransform: 'uppercase',
               }}
             >
               {isOnLeave
                 ? 'Status'
                 : isCheckedIn
-                ? 'You are'
+                ? 'You Are'
                 : hasPendingCheckout
                 ? 'Action Required'
                 : isCheckedOut
                 ? 'Today'
                 : 'Status'}
             </div>
+
+            {/* Bold Main Text */}
             <div
               style={{
-                fontSize: '18px',
+                fontSize: '22px',
                 fontWeight: 800,
                 color: isCheckedIn || isOnLeave ? '#FFFFFF' : textPrimary,
-                lineHeight: 1.2,
-                letterSpacing: '-0.3px',
+                lineHeight: 1.1,
+                letterSpacing: '-0.5px',
               }}
             >
               {statusText}
             </div>
+
+            {/* Subtext */}
             <div
               style={{
-                fontSize: '12px',
+                fontSize: '13px',
                 color: isCheckedIn || isOnLeave
-                  ? 'rgba(255,255,255,0.85)'
+                  ? 'rgba(255,255,255,0.9)'
                   : textSecondary,
-                marginTop: '3px',
-                fontWeight: 500,
+                marginTop: '4px',
+                fontWeight: 600,
               }}
             >
               {statusSubtext}
             </div>
           </div>
 
+          {/* CHECK IN BUTTON */}
           {!isOnLeave &&
             !hasPendingCheckout &&
             !isCheckedIn &&
@@ -886,16 +974,16 @@ export const Dashboard = () => {
               <button
                 onClick={openCheckInModal}
                 style={{
-                  padding: '11px 20px',
-                  borderRadius: '14px',
+                  padding: '12px 22px',
+                  borderRadius: '16px',
                   border: 'none',
                   background:
                     'linear-gradient(135deg, #10B981 0%, #059669 100%)',
                   color: '#FFFFFF',
-                  fontWeight: 700,
-                  fontSize: '13px',
+                  fontWeight: 800,
+                  fontSize: '14px',
                   cursor: 'pointer',
-                  boxShadow: '0 4px 14px rgba(16,185,129,0.4)',
+                  boxShadow: '0 6px 16px rgba(16,185,129,0.4)',
                   whiteSpace: 'nowrap',
                   fontFamily: THEME.font,
                   letterSpacing: '0.3px',
@@ -905,20 +993,21 @@ export const Dashboard = () => {
               </button>
             )}
 
+          {/* CHECK OUT BUTTON (Premium Red) */}
           {!isOnLeave && isCheckedIn && (
             <button
               onClick={handleNormalCheckOut}
               style={{
-                padding: '11px 20px',
-                borderRadius: '14px',
+                padding: '12px 22px',
+                borderRadius: '16px',
                 border: 'none',
                 background:
                   'linear-gradient(135deg, #EF4444 0%, #DC2626 100%)',
-                color: '#FFFFFF',
-                fontWeight: 700,
-                fontSize: '13px',
+                                color: '#FFFFFF',
+                fontWeight: 800,
+                fontSize: '14px',
                 cursor: 'pointer',
-                boxShadow: '0 4px 14px rgba(239,68,68,0.4)',
+                boxShadow: '0 6px 16px rgba(239,68,68,0.4)',
                 whiteSpace: 'nowrap',
                 fontFamily: THEME.font,
                 letterSpacing: '0.3px',
@@ -928,17 +1017,18 @@ export const Dashboard = () => {
             </button>
           )}
 
+          {/* VIEW LEAVE BUTTON */}
           {isOnLeave && (
             <button
               onClick={() => navigate('/leave')}
               style={{
-                padding: '8px 16px',
+                padding: '10px 18px',
                 borderRadius: '20px',
                 border: '1px solid rgba(255,255,255,0.3)',
                 background: 'rgba(255,255,255,0.15)',
                 color: '#FFFFFF',
                 fontWeight: 700,
-                fontSize: '12px',
+                fontSize: '13px',
                 cursor: 'pointer',
                 whiteSpace: 'nowrap',
                 fontFamily: THEME.font,
@@ -949,15 +1039,16 @@ export const Dashboard = () => {
             </button>
           )}
 
+          {/* DONE BADGE */}
           {!isOnLeave && isCheckedOut && (
             <div
               style={{
-                padding: '8px 16px',
+                padding: '10px 18px',
                 borderRadius: '20px',
-                background: 'rgba(139,92,246,0.15)',
-                color: THEME.purple,
+                background: 'rgba(139,92,246,0.2)',
+                color: '#FFFFFF',
                 fontWeight: 700,
-                fontSize: '12px',
+                fontSize: '13px',
                 whiteSpace: 'nowrap',
               }}
             >
@@ -1045,7 +1136,7 @@ export const Dashboard = () => {
         </div>
       )}
 
-      {/* QUICK ACTIONS */}
+      {/* QUICK ACTIONS (3-COLUMN LAYOUT) */}
       <div style={{ padding: '0 16px 16px' }}>
         <h3
           style={{
@@ -1062,102 +1153,32 @@ export const Dashboard = () => {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(5, 1fr)', // 🔑 Forces all 5 into one line
-            gap: '6px', // Reduced gap
+            gridTemplateColumns: 'repeat(3, 1fr)',
+            gap: '12px',
           }}
         >
-          {[
-            {
-              label: 'Attendance',
-              path: '/attendance',
-              gradient: 'linear-gradient(135deg, #10B981 0%, #059669 100%)',
-              tint: 'rgba(16, 185, 129, 0.25)',
-              accent: '#10B981',
-              icon: (
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="4" y="4.5" width="16" height="16" rx="3.5" />
-                  <path d="M8.5 2.5v4M15.5 2.5v4M4 10h16" />
-                  <path d="M9 15l2 2 4-4" strokeWidth="2.4" />
-                </svg>
-              ),
-            },
-            {
-              label: 'Report',
-              path: '/report',
-              gradient: 'linear-gradient(135deg, #3B82F6 0%, #2563EB 100%)',
-              tint: 'rgba(59, 130, 246, 0.25)',
-              accent: '#3B82F6',
-              icon: (
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M4 20V11" />
-                  <path d="M10 20V5" />
-                  <path d="M16 20v-6" />
-                  <path d="M22 20H2" />
-                </svg>
-              ),
-            },
-            {
-              label: 'Leave',
-              path: '/leave',
-              gradient: 'linear-gradient(135deg, #F59E0B 0%, #D97706 100%)',
-              tint: 'rgba(245, 158, 11, 0.25)',
-              accent: '#F59E0B',
-              icon: (
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="3" y="5" width="18" height="16" rx="3" />
-                  <path d="M3 10h18M8 2.5v4M16 2.5v4" />
-                  <circle cx="12" cy="15.5" r="2" fill="#FFFFFF" stroke="none" />
-                </svg>
-              ),
-            },
-            {
-              label: 'Salary Slip',
-              path: '/salary-slip',
-              gradient: 'linear-gradient(135deg, #EAB308 0%, #CA8A04 100%)',
-              tint: 'rgba(234, 179, 8, 0.25)',
-              accent: '#EAB308',
-              icon: (
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                  <polyline points="14 2 14 8 20 8" />
-                  <line x1="16" y1="13" x2="8" y2="13" />
-                  <line x1="16" y1="17" x2="8" y2="17" />
-                  <polyline points="10 9 9 9 8 9" />
-                </svg>
-              ),
-            },
-            {
-              label: 'Profile',
-              path: '/profile',
-              gradient: 'linear-gradient(135deg, #8B5CF6 0%, #7C3AED 100%)',
-              tint: 'rgba(139, 92, 246, 0.25)',
-              accent: '#8B5CF6',
-              icon: (
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="8" r="4.2" />
-                  <path d="M4 21c0-4.4 3.6-7.5 8-7.5s8 3.1 8 7.5" />
-                </svg>
-              ),
-            },
-          ].map((action, idx) => (
+          {quickActions.map((action, idx) => (
             <button
               key={idx}
               onClick={() => navigate(action.path)}
+              aria-label={action.label}
               style={{
                 background: cardBg,
                 border: `1px solid ${border}`,
-                borderRadius: '12px',
-                padding: '10px 2px 8px',
+                borderRadius: '16px',
+                padding: '16px 8px',
                 textAlign: 'center',
                 cursor: 'pointer',
-                transition: 'all 0.2s ease',
+                transition: 'transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease',
                 boxShadow: cardShadow,
                 fontFamily: THEME.font,
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
-                gap: '5px',
-                minWidth: 0, 
+                justifyContent: 'center',
+                gap: '10px',
+                minWidth: 0,
+                width: '100%',
               }}
               onMouseEnter={(e) => {
                 e.currentTarget.style.transform = 'translateY(-2px)';
@@ -1174,9 +1195,9 @@ export const Dashboard = () => {
             >
               <div
                 style={{
-                  width: '34px',
-                  height: '34px',
-                  borderRadius: '10px',
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '14px',
                   background: action.gradient,
                   display: 'flex',
                   alignItems: 'center',
@@ -1184,6 +1205,7 @@ export const Dashboard = () => {
                   boxShadow: dark
                     ? '0 4px 10px rgba(0,0,0,0.3)'
                     : `0 4px 10px ${action.tint}`,
+                  flexShrink: 0,
                 }}
               >
                 {action.icon}
@@ -1191,17 +1213,18 @@ export const Dashboard = () => {
 
               <div
                 style={{
-                  fontSize: '8px',
+                  fontSize: '10px',
                   fontWeight: 800,
                   color: dark ? '#E2E8F0' : THEME.text,
-                  letterSpacing: '0.1px',
+                  letterSpacing: '0.2px',
                   textTransform: 'uppercase',
                   lineHeight: 1.2,
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   width: '100%',
-                  padding: '0 1px',
+                  padding: '0 2px',
+                  textAlign: 'center',
                 }}
               >
                 {action.label}
