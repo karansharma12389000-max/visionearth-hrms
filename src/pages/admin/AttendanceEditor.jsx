@@ -3,13 +3,11 @@
 // Vision Earth HRMS — Admin Attendance Editor
 //
 // ✅ Filter by Month, Year, Employee (with search)
-// ✅ Loads all records from `attendance` table
-// ✅ Edit any record inline + save to DB
-// ✅ Delete record from DB
-// ✅ IST-anchored date handling
-// ✅ Dark mode + responsive
-// ✅ Real day name (Mon/Tue/…) in day badge
-// ✅ Uses ACTUAL attendance table columns (check_in_location, etc.)
+// ✅ Native time pickers for Check-In & Check-Out (prevents format errors) + auto working hours
+// ✅ Interactive Map Picker (search approx location + drag/click pin) for Check-In & Check-Out
+// ✅ Full Work Completed / Projects editor (project1..project6 + details)
+// ✅ Syncs `attendance` AND `check_in_out` tables so route timelines render identically to device check-ins
+// ✅ Delete record from DB + IST-anchored dates + Dark mode
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import toast from 'react-hot-toast';
@@ -68,7 +66,6 @@ const statusShort = (s) => {
   return map[s] || '?';
 };
 
-// Returns 3-letter day name (Mon, Tue, Wed…) — anchored to noon IST
 const getDayName = (dateStr) => {
   if (!dateStr) return '';
   try {
@@ -83,12 +80,566 @@ const getDayName = (dateStr) => {
   }
 };
 
+// ============================================
+// TIME & GPS HELPERS
+// ============================================
+// Converts "09:15:00", "09:15 AM", or ISO timestamp -> "HH:mm" for <input type="time">
+const toTimeInputVal = (val) => {
+  if (!val) return '';
+  const s = String(val).trim();
+
+  // ISO timestamp -> IST HH:mm
+  if (s.includes('T')) {
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) {
+      const parts = d
+        .toLocaleTimeString('en-GB', {
+          timeZone: 'Asia/Kolkata',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        })
+        .split(':');
+      if (parts.length >= 2) return `${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}`;
+    }
+  }
+
+  // 12-hour format "09:15 AM" / "6:30 pm"
+  const ampmMatch = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)$/i);
+  if (ampmMatch) {
+    let h = parseInt(ampmMatch[1], 10);
+    const m = ampmMatch[2];
+    const mer = ampmMatch[3].toUpperCase();
+    if (mer === 'PM' && h < 12) h += 12;
+    if (mer === 'AM' && h === 12) h = 0;
+    return `${String(h).padStart(2, '0')}:${m}`;
+  }
+
+  // 24-hour format "09:15" or "09:15:00"
+  const h24Match = s.match(/^(\d{1,2}):(\d{2})/);
+  if (h24Match) {
+    return `${String(parseInt(h24Match[1], 10)).padStart(2, '0')}:${h24Match[2]}`;
+  }
+
+  return '';
+};
+
+// Formats "HH:mm" -> "HH:mm:00" for `attendance` table
+const toDbTimeString = (hhmm) => {
+  if (!hhmm || !/^\d{2}:\d{2}$/.test(hhmm)) return null;
+  return `${hhmm}:00`;
+};
+
+// Combines "YYYY-MM-DD" + "HH:mm" in IST -> UTC ISO string for `check_in_out` table
+const toISTTimestampISO = (dateStr, hhmm) => {
+  if (!dateStr || !hhmm || !/^\d{2}:\d{2}$/.test(hhmm)) return null;
+  const d = new Date(`${dateStr}T${hhmm}:00+05:30`);
+  return isNaN(d.getTime()) ? null : d.toISOString();
+};
+
+const computeHoursBetween = (inHHMM, outHHMM) => {
+  if (!inHHMM || !outHHMM) return null;
+  const [ih, im] = inHHMM.split(':').map(Number);
+  const [oh, om] = outHHMM.split(':').map(Number);
+  if ([ih, im, oh, om].some((n) => Number.isNaN(n))) return null;
+  const diffMins = oh * 60 + om - (ih * 60 + im);
+  if (diffMins <= 0) return null;
+  return Math.round((diffMins / 60) * 100) / 100;
+};
+
+const parseLatLng = (gpsStr) => {
+  if (!gpsStr) return null;
+  const parts = String(gpsStr)
+    .split(',')
+    .map((p) => parseFloat(p.trim()));
+  if (parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+    return { lat: parts[0], lng: parts[1] };
+  }
+  return null;
+};
+
+// ============================================
+// LEAFLET LOADER + INTERACTIVE MAP PICKER MODAL
+// ============================================
+const ensureLeafletLoaded = () => {
+  return new Promise((resolve, reject) => {
+    if (window.L) {
+      resolve(window.L);
+      return;
+    }
+
+    if (!document.getElementById('leaflet-css')) {
+      const link = document.createElement('link');
+      link.id = 'leaflet-css';
+      link.rel = 'stylesheet';
+      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+      document.head.appendChild(link);
+    }
+
+    const existingScript = document.getElementById('leaflet-js');
+    if (existingScript) {
+      existingScript.addEventListener('load', () => resolve(window.L));
+      existingScript.addEventListener('error', reject);
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.id = 'leaflet-js';
+    script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+    script.async = true;
+    script.onload = () => resolve(window.L);
+    script.onerror = reject;
+    document.body.appendChild(script);
+  });
+};
+
+const reverseGeocodeEnglish = async (lat, lng) => {
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+        lat
+      )}&lon=${encodeURIComponent(lng)}&accept-language=en&addressdetails=1`,
+      { headers: { 'Accept-Language': 'en' } }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.display_name) return data.display_name.trim();
+    }
+  } catch (err) {
+    console.warn('Reverse geocode error:', err);
+  }
+  return `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+};
+
+const MapLocationPickerModal = ({
+  isOpen,
+  title,
+  initialGps,
+  initialAddress,
+  onClose,
+  onConfirm,
+  cardBg,
+  textPrimary,
+  textSecondary,
+  textMuted,
+  border,
+  dark,
+}) => {
+  const mapContainerRef = useRef(null);
+  const mapInstanceRef = useRef(null);
+  const markerRef = useRef(null);
+
+  const defaultCoords = parseLatLng(initialGps) || { lat: 19.033, lng: 73.0297 }; // Navi Mumbai default
+  const [coords, setCoords] = useState(defaultCoords);
+  const [addressText, setAddressText] = useState(initialAddress || '');
+  const [searchQuery, setSearchQuery] = useState(initialAddress || '');
+  const [searchResults, setSearchResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [resolvingAddr, setResolvingAddr] = useState(false);
+  const [mapReady, setMapReady] = useState(false);
+
+  const updatePinnedLocation = async (lat, lng, moveMap = false) => {
+    const roundedLat = Number(lat.toFixed(6));
+    const roundedLng = Number(lng.toFixed(6));
+    setCoords({ lat: roundedLat, lng: roundedLng });
+
+    if (markerRef.current) {
+      markerRef.current.setLatLng([roundedLat, roundedLng]);
+    }
+    if (moveMap && mapInstanceRef.current) {
+      mapInstanceRef.current.setView([roundedLat, roundedLng], 17);
+    }
+
+    setResolvingAddr(true);
+    const addr = await reverseGeocodeEnglish(roundedLat, roundedLng);
+    setAddressText(addr);
+    setResolvingAddr(false);
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+
+    const init = async () => {
+      try {
+        const L = await ensureLeafletLoaded();
+        if (cancelled || !mapContainerRef.current) return;
+
+        // Clean any previous map instance
+        if (mapInstanceRef.current) {
+          mapInstanceRef.current.remove();
+          mapInstanceRef.current = null;
+        }
+
+        const start = parseLatLng(initialGps) || { lat: 19.033, lng: 73.0297 };
+        const map = L.map(mapContainerRef.current, {
+          center: [start.lat, start.lng],
+          zoom: parseLatLng(initialGps) ? 17 : 12,
+        });
+
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '© OpenStreetMap',
+          maxZoom: 19,
+        }).addTo(map);
+
+        const pinIcon = L.divIcon({
+          className: 've-custom-pin',
+          html: `<div style="width:28px;height:28px;border-radius:50% 50% 50% 0;background:#10B981;border:3px solid #fff;transform:rotate(-45deg);box-shadow:0 4px 12px rgba(0,0,0,0.35);"></div>`,
+          iconSize: [28, 28],
+          iconAnchor: [14, 28],
+        });
+
+        const marker = L.marker([start.lat, start.lng], {
+          draggable: true,
+          icon: pinIcon,
+        }).addTo(map);
+
+        marker.on('dragend', () => {
+          const pos = marker.getLatLng();
+          updatePinnedLocation(pos.lat, pos.lng, false);
+        });
+
+        map.on('click', (e) => {
+          updatePinnedLocation(e.latlng.lat, e.latlng.lng, false);
+        });
+
+        mapInstanceRef.current = map;
+        markerRef.current = marker;
+        setMapReady(true);
+
+        setTimeout(() => {
+          map.invalidateSize();
+        }, 120);
+
+        if (!initialAddress && parseLatLng(initialGps)) {
+          updatePinnedLocation(start.lat, start.lng, false);
+        }
+      } catch (err) {
+        console.error('Leaflet init error:', err);
+        toast.error('Could not load map');
+      }
+    };
+
+    init();
+
+    return () => {
+      cancelled = true;
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove();
+        mapInstanceRef.current = null;
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+
+  const handleSearchPlace = async (e) => {
+    if (e) e.preventDefault();
+    const q = searchQuery.trim();
+    if (!q) return;
+
+    try {
+      setSearching(true);
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(
+          q
+        )}&limit=5&accept-language=en`,
+        { headers: { 'Accept-Language': 'en' } }
+      );
+      if (!res.ok) throw new Error('Search failed');
+      const results = await res.json();
+      setSearchResults(results || []);
+      if (!results || results.length === 0) {
+        toast.error('No matching location found — try a broader area name');
+      } else {
+        // Automatically jump map to top match so admin can fine-tune the pin
+        const first = results[0];
+        await updatePinnedLocation(parseFloat(first.lat), parseFloat(first.lon), true);
+      }
+    } catch (err) {
+      console.error('Place search error:', err);
+      toast.error('Location search failed');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        background: 'rgba(0,0,0,0.72)',
+        backdropFilter: 'blur(6px)',
+        zIndex: 3000,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '14px',
+      }}
+      onClick={onClose}
+    >
+      <div
+        style={{
+          background: cardBg,
+          borderRadius: THEME.radiusXl,
+          padding: '18px',
+          maxWidth: '460px',
+          width: '100%',
+          maxHeight: '92vh',
+          overflowY: 'auto',
+          boxShadow: '0 24px 64px rgba(0,0,0,0.45)',
+          fontFamily: THEME.font,
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: '12px',
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '15px', fontWeight: 800, color: textPrimary }}>
+              📍 {title}
+            </div>
+            <div style={{ fontSize: '10px', color: textMuted, fontWeight: 600 }}>
+              Search approximate place, then tap or drag pin for exact spot
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            style={{
+              fontSize: '20px',
+              color: textMuted,
+              background: 'none',
+              border: 'none',
+              cursor: 'pointer',
+              padding: '4px',
+            }}
+          >
+            ✕
+          </button>
+        </div>
+
+        {/* Search Box */}
+        <form
+          onSubmit={handleSearchPlace}
+          style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}
+        >
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Type approximate area, landmark, city..."
+            style={{
+              flex: 1,
+              padding: '10px 12px',
+              borderRadius: THEME.radiusMd,
+              border: `1px solid ${border}`,
+              background: dark ? '#0F172A' : '#F8FAFC',
+              color: textPrimary,
+              fontSize: '12px',
+              fontWeight: 600,
+              outline: 'none',
+              fontFamily: THEME.font,
+            }}
+          />
+          <button
+            type="submit"
+            disabled={searching}
+            style={{
+              padding: '10px 14px',
+              borderRadius: THEME.radiusMd,
+              border: 'none',
+              background: THEME.primary,
+              color: '#FFFFFF',
+              fontSize: '12px',
+              fontWeight: 800,
+              cursor: searching ? 'wait' : 'pointer',
+              fontFamily: THEME.font,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {searching ? '⏳' : '🔍 Find'}
+          </button>
+        </form>
+
+        {/* Search Suggestions */}
+        {searchResults.length > 0 && (
+          <div
+            style={{
+              maxHeight: '110px',
+              overflowY: 'auto',
+              border: `1px solid ${border}`,
+              borderRadius: THEME.radiusMd,
+              marginBottom: '10px',
+              background: dark ? '#0F172A' : '#F8FAFC',
+            }}
+          >
+            {searchResults.map((item, idx) => (
+              <div
+                key={idx}
+                onClick={() => {
+                  updatePinnedLocation(parseFloat(item.lat), parseFloat(item.lon), true);
+                  setSearchResults([]);
+                }}
+                style={{
+                  padding: '8px 10px',
+                  fontSize: '11px',
+                  color: textPrimary,
+                  borderBottom: idx < searchResults.length - 1 ? `1px solid ${border}` : 'none',
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                }}
+              >
+                📌 {item.display_name}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Interactive Map Container */}
+        <div
+          style={{
+            width: '100%',
+            height: '250px',
+            borderRadius: THEME.radiusMd,
+            overflow: 'hidden',
+            border: `1px solid ${border}`,
+            marginBottom: '10px',
+            position: 'relative',
+            background: dark ? '#0F172A' : '#E2E8F0',
+          }}
+        >
+          <div ref={mapContainerRef} style={{ width: '100%', height: '100%' }} />
+          {!mapReady && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '12px',
+                color: textMuted,
+                fontWeight: 700,
+              }}
+            >
+              Loading map...
+            </div>
+          )}
+        </div>
+
+        {/* Selected Address & Coordinates Preview */}
+        <div
+          style={{
+            padding: '10px 12px',
+            borderRadius: THEME.radiusMd,
+            background: dark ? '#0F172A' : '#F0FDF4',
+            border: `1px solid ${THEME.primary}40`,
+            marginBottom: '12px',
+          }}
+        >
+          <div
+            style={{
+              fontSize: '10px',
+              fontWeight: 800,
+              color: THEME.primary,
+              textTransform: 'uppercase',
+              marginBottom: '4px',
+            }}
+          >
+            {resolvingAddr ? '⏳ Fetching exact English address...' : '✅ Pinned English Address'}
+          </div>
+          <div
+            style={{
+              fontSize: '12px',
+              fontWeight: 600,
+              color: textPrimary,
+              lineHeight: 1.4,
+            }}
+          >
+            {addressText || 'Tap on map to select location'}
+          </div>
+          <div
+            style={{
+              fontSize: '10px',
+              color: textMuted,
+              marginTop: '4px',
+              fontWeight: 700,
+            }}
+          >
+            🌐 GPS: {coords.lat.toFixed(6)}, {coords.lng.toFixed(6)}
+          </div>
+        </div>
+
+        {/* Confirm / Cancel */}
+        <div style={{ display: 'flex', gap: '10px' }}>
+          <button
+            type="button"
+            onClick={onClose}
+            style={{
+              flex: 1,
+              padding: '11px',
+              borderRadius: THEME.radiusMd,
+              border: `1px solid ${border}`,
+              background: 'transparent',
+              color: textSecondary,
+              fontWeight: 700,
+              fontSize: '13px',
+              cursor: 'pointer',
+              fontFamily: THEME.font,
+            }}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={resolvingAddr || !addressText}
+            onClick={() =>
+              onConfirm({
+                address: addressText,
+                gps: `${coords.lat.toFixed(6)},${coords.lng.toFixed(6)}`,
+              })
+            }
+            style={{
+              flex: 1,
+              padding: '11px',
+              borderRadius: THEME.radiusMd,
+              border: 'none',
+              background:
+                resolvingAddr || !addressText
+                  ? '#94A3B8'
+                  : `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+              color: '#FFFFFF',
+              fontWeight: 800,
+              fontSize: '13px',
+              cursor: resolvingAddr || !addressText ? 'not-allowed' : 'pointer',
+              fontFamily: THEME.font,
+            }}
+          >
+            Use This Location
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ============================================
+// MAIN ADMIN ATTENDANCE EDITOR
+// ============================================
 export const AdminAttendanceEditor = () => {
   const { theme } = useTheme();
-  const { user, isAdmin } = useAuth();
+  const { isAdmin } = useAuth();
   const dark = isDark(theme);
 
-  // IST-anchored defaults
   const _istNow = new Date();
   const _istMonth = parseInt(
     _istNow.toLocaleDateString('en-GB', {
@@ -120,6 +671,9 @@ export const AdminAttendanceEditor = () => {
   const [editingRecord, setEditingRecord] = useState(null);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
+
+  // Map picker target: null | 'checkin' | 'checkout'
+  const [mapPickerTarget, setMapPickerTarget] = useState(null);
 
   const dropdownRef = useRef(null);
 
@@ -227,34 +781,152 @@ export const AdminAttendanceEditor = () => {
   // ============================================
   // EDIT HANDLERS
   // ============================================
-  const openEdit = (record) => setEditingRecord({ ...record });
-  const closeEdit = () => setEditingRecord(null);
-  const updateEditField = (key, value) =>
-    setEditingRecord((prev) => ({ ...prev, [key]: value }));
+  const openEdit = async (record) => {
+    // Also fetch matching check_in_out row so locations/GPS are prefilled even if attendance row lacked them
+    let cioRow = null;
+    try {
+      if (record.employee_id && record.attendance_date) {
+        const dayStart = new Date(`${record.attendance_date}T00:00:00+05:30`).toISOString();
+        const dayEnd = new Date(`${record.attendance_date}T23:59:59.999+05:30`).toISOString();
+        const { data } = await supabase
+          .from('check_in_out')
+          .select('*')
+          .eq('employee_id', record.employee_id)
+          .gte('check_in_time', dayStart)
+          .lte('check_in_time', dayEnd)
+          .order('check_in_time', { ascending: false })
+          .limit(1);
+        cioRow = data?.[0] || null;
+      }
+    } catch {
+      /* ignore */
+    }
 
+    const inTime =
+      toTimeInputVal(record.check_in_time) || toTimeInputVal(cioRow?.check_in_time);
+    const outTime =
+      toTimeInputVal(record.check_out_time) || toTimeInputVal(cioRow?.check_out_time);
+
+    // Build structured project list from project1..6 (fallback to legacy `project` column)
+    const projectsList = [];
+    for (let i = 1; i <= 6; i++) {
+      const name = record[`project${i}`] || (i === 1 ? record.project || '' : '');
+      const details = record[`project${i}_details`] || '';
+      if (name || details || i === 1) {
+        projectsList.push({ name, details });
+      }
+    }
+
+    setEditingRecord({
+      ...record,
+      _cioId: cioRow?.id || null,
+      check_in_time: inTime,
+      check_out_time: outTime,
+      check_in_location:
+        record.check_in_location ||
+        record.check_in_address ||
+        cioRow?.check_in_address ||
+        '',
+      check_out_location:
+        record.check_out_location ||
+        record.check_out_address ||
+        cioRow?.check_out_address ||
+        '',
+      check_in_gps: record.check_in_gps || cioRow?.check_in_gps || '',
+      check_out_gps: record.check_out_gps || cioRow?.check_out_gps || '',
+      _projects: projectsList,
+    });
+  };
+
+  const closeEdit = () => {
+    setEditingRecord(null);
+    setMapPickerTarget(null);
+  };
+
+  const updateEditField = (key, value) => {
+    setEditingRecord((prev) => {
+      const next = { ...prev, [key]: value };
+      // Auto-recalculate working hours when time selector changes
+      if (key === 'check_in_time' || key === 'check_out_time') {
+        const calc = computeHoursBetween(next.check_in_time, next.check_out_time);
+        if (calc !== null) {
+          next.working_hours = calc;
+        }
+      }
+      return next;
+    });
+  };
+
+  const updateProjectItem = (idx, field, value) => {
+    setEditingRecord((prev) => {
+      const list = [...(prev._projects || [])];
+      list[idx] = { ...list[idx], [field]: value };
+      return { ...prev, _projects: list };
+    });
+  };
+
+  const addProjectSlot = () => {
+    setEditingRecord((prev) => {
+      const list = [...(prev._projects || [])];
+      if (list.length >= 6) return prev;
+      list.push({ name: '', details: '' });
+      return { ...prev, _projects: list };
+    });
+  };
+
+  const removeProjectSlot = (idx) => {
+    setEditingRecord((prev) => {
+      const list = [...(prev._projects || [])];
+      list.splice(idx, 1);
+      if (list.length === 0) list.push({ name: '', details: '' });
+      return { ...prev, _projects: list };
+    });
+  };
+
+  // ============================================
+  // SAVE EDIT (Syncs `attendance` + `check_in_out` for Timeline)
+  // ============================================
   const handleSaveEdit = async () => {
     if (!editingRecord) return;
+
+    const cleanProjects = (editingRecord._projects || []).filter(
+      (p) => (p.name || '').trim() || (p.details || '').trim()
+    );
+
+    const parsedHours =
+      editingRecord.working_hours === '' ||
+      editingRecord.working_hours === null ||
+      editingRecord.working_hours === undefined
+        ? null
+        : parseFloat(editingRecord.working_hours);
+
+    const dbCheckInTime = toDbTimeString(editingRecord.check_in_time);
+    const dbCheckOutTime = toDbTimeString(editingRecord.check_out_time);
+
     try {
       setSaving(true);
 
-      // ✅ Uses ONLY your real column names
+      // 1. Build `attendance` payload (including project1..6 + details)
+      const projectColumns = {};
+      for (let i = 1; i <= 6; i++) {
+        const item = cleanProjects[i - 1];
+        projectColumns[`project${i}`] = item?.name?.trim() || null;
+        projectColumns[`project${i}_details`] = item?.details?.trim() || null;
+      }
+
       const updatePayload = {
         status: editingRecord.status || null,
-        working_hours:
-          editingRecord.working_hours === '' ||
-          editingRecord.working_hours === null ||
-          editingRecord.working_hours === undefined
-            ? null
-            : parseFloat(editingRecord.working_hours),
-        check_in_time: editingRecord.check_in_time || null,
-        check_out_time: editingRecord.check_out_time || null,
-        check_in_location: editingRecord.check_in_location || null,
-        check_out_location: editingRecord.check_out_location || null,
-        check_in_gps: editingRecord.check_in_gps || null,
-        check_out_gps: editingRecord.check_out_gps || null,
-        reporting_location: editingRecord.reporting_location || null,
-        project: editingRecord.project || null,
-        remarks: editingRecord.remarks || null,
+        working_hours: Number.isFinite(parsedHours) ? parsedHours : null,
+        check_in_time: dbCheckInTime,
+        check_out_time: dbCheckOutTime,
+        check_in_location: (editingRecord.check_in_location || '').trim() || null,
+        check_out_location: (editingRecord.check_out_location || '').trim() || null,
+        check_in_gps: (editingRecord.check_in_gps || '').trim() || null,
+        check_out_gps: (editingRecord.check_out_gps || '').trim() || null,
+        reporting_location: (editingRecord.reporting_location || '').trim() || null,
+        project: cleanProjects[0]?.name?.trim() || null,
+        ...projectColumns,
+        remarks: (editingRecord.remarks || '').trim() || null,
       };
 
       const { error } = await supabase
@@ -264,7 +936,64 @@ export const AdminAttendanceEditor = () => {
 
       if (error) throw error;
 
-      toast.success('Record updated successfully!');
+      // 2. Sync `check_in_out` so EmployeeTimeline & AttendanceHistory draw the route line
+      const isoCheckIn = toISTTimestampISO(
+        editingRecord.attendance_date,
+        editingRecord.check_in_time
+      );
+      const isoCheckOut = toISTTimestampISO(
+        editingRecord.attendance_date,
+        editingRecord.check_out_time
+      );
+
+      if (isoCheckIn && editingRecord.employee_id) {
+        const cioPayload = {
+          employee_id: editingRecord.employee_id,
+          check_in_time: isoCheckIn,
+          check_out_time: isoCheckOut,
+          check_in_address: (editingRecord.check_in_location || '').trim() || null,
+          check_out_address: (editingRecord.check_out_location || '').trim() || null,
+          check_in_gps: (editingRecord.check_in_gps || '').trim() || null,
+          check_out_gps: (editingRecord.check_out_gps || '').trim() || null,
+          working_hours: Number.isFinite(parsedHours) ? parsedHours : null,
+          status: isoCheckOut ? 'Checked Out' : 'Checked In',
+        };
+
+        if (editingRecord._cioId) {
+          const { error: cioErr } = await supabase
+            .from('check_in_out')
+            .update(cioPayload)
+            .eq('id', editingRecord._cioId);
+          if (cioErr) console.warn('check_in_out update warning:', cioErr.message);
+        } else {
+          // Check if a record exists for that day before inserting
+          const dayStart = new Date(
+            `${editingRecord.attendance_date}T00:00:00+05:30`
+          ).toISOString();
+          const dayEnd = new Date(
+            `${editingRecord.attendance_date}T23:59:59.999+05:30`
+          ).toISOString();
+
+          const { data: existingCio } = await supabase
+            .from('check_in_out')
+            .select('id')
+            .eq('employee_id', editingRecord.employee_id)
+            .gte('check_in_time', dayStart)
+            .lte('check_in_time', dayEnd)
+            .limit(1);
+
+          if (existingCio && existingCio.length > 0) {
+            await supabase
+              .from('check_in_out')
+              .update(cioPayload)
+              .eq('id', existingCio[0].id);
+          } else {
+            await supabase.from('check_in_out').insert(cioPayload);
+          }
+        }
+      }
+
+      toast.success('Record & route timeline updated!');
       setEditingRecord(null);
       await fetchRecords();
     } catch (err) {
@@ -452,14 +1181,13 @@ export const AdminAttendanceEditor = () => {
               zIndex: 1,
             }}
           >
-            Pick employee → edit or delete records
+            Pick employee → edit time, map pin, work completed or delete
           </div>
         </div>
       </div>
 
       {/* FILTERS */}
       <div style={{ padding: '0 16px 12px' }}>
-        {/* Month + Year */}
         <div
           style={{
             display: 'grid',
@@ -857,88 +1585,181 @@ export const AdminAttendanceEditor = () => {
               ))}
             </select>
 
+            {/* NATIVE TIME SELECTORS (Check-In & Check-Out) */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '10px',
+              }}
+            >
+              <div>
+                <FieldLabel text="Check-In Time" textMuted={textMuted} />
+                <input
+                  type="time"
+                  value={editingRecord.check_in_time || ''}
+                  onChange={(e) => updateEditField('check_in_time', e.target.value)}
+                  style={{
+                    ...inputStyle({ cardBg, textPrimary, border }),
+                    colorScheme: dark ? 'dark' : 'light',
+                  }}
+                />
+              </div>
+
+              <div>
+                <FieldLabel text="Check-Out Time" textMuted={textMuted} />
+                <input
+                  type="time"
+                  value={editingRecord.check_out_time || ''}
+                  onChange={(e) => updateEditField('check_out_time', e.target.value)}
+                  style={{
+                    ...inputStyle({ cardBg, textPrimary, border }),
+                    colorScheme: dark ? 'dark' : 'light',
+                  }}
+                />
+              </div>
+            </div>
+
             {/* WORKING HOURS */}
-            <FieldLabel text="Working Hours" textMuted={textMuted} />
+            <FieldLabel text="Working Hours (Auto-calculated)" textMuted={textMuted} />
             <input
               type="number"
-              step="0.1"
+              step="0.01"
               value={editingRecord.working_hours ?? ''}
               onChange={(e) => updateEditField('working_hours', e.target.value)}
               placeholder="e.g. 8.5"
               style={inputStyle({ cardBg, textPrimary, border })}
             />
 
-            {/* CHECK-IN TIME */}
-            <FieldLabel text="Check-In Time" textMuted={textMuted} />
-            <input
-              type="text"
-              value={editingRecord.check_in_time ?? ''}
-              onChange={(e) => updateEditField('check_in_time', e.target.value)}
-              placeholder="e.g. 09:15:00 or 09:15 AM"
-              style={inputStyle({ cardBg, textPrimary, border })}
-            />
-
-            {/* CHECK-OUT TIME */}
-            <FieldLabel text="Check-Out Time" textMuted={textMuted} />
-            <input
-              type="text"
-              value={editingRecord.check_out_time ?? ''}
-              onChange={(e) => updateEditField('check_out_time', e.target.value)}
-              placeholder="e.g. 18:30:00 or 06:30 PM"
-              style={inputStyle({ cardBg, textPrimary, border })}
-            />
-
-            {/* ✅ CHECK-IN LOCATION (real column name) */}
-            <FieldLabel text="Check-In Location" textMuted={textMuted} />
-            <textarea
-              value={editingRecord.check_in_location ?? ''}
-              onChange={(e) =>
-                updateEditField('check_in_location', e.target.value)
-              }
-              rows={2}
-              placeholder="Address (any language)"
-              style={{
-                ...inputStyle({ cardBg, textPrimary, border }),
-                resize: 'vertical',
-                minHeight: '60px',
+            {/* CHECK-IN LOCATION (Click to open Map Picker) */}
+            <FieldLabel text="Check-In Location (Tap to Pin on Map)" textMuted={textMuted} />
+            <div
+              onClick={() => setMapPickerTarget('checkin')}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setMapPickerTarget('checkin');
+                }
               }}
-            />
-
-            {/* ✅ CHECK-OUT LOCATION (real column name) */}
-            <FieldLabel text="Check-Out Location" textMuted={textMuted} />
-            <textarea
-              value={editingRecord.check_out_location ?? ''}
-              onChange={(e) =>
-                updateEditField('check_out_location', e.target.value)
-              }
-              rows={2}
-              placeholder="Address (any language)"
               style={{
-                ...inputStyle({ cardBg, textPrimary, border }),
-                resize: 'vertical',
-                minHeight: '60px',
+                padding: '12px 14px',
+                borderRadius: THEME.radiusMd,
+                border: `1px solid ${
+                  editingRecord.check_in_location ? THEME.primary + '60' : border
+                }`,
+                background: dark ? '#0F172A' : '#F8FAFC',
+                cursor: 'pointer',
               }}
-            />
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  marginBottom: editingRecord.check_in_location ? '6px' : 0,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: editingRecord.check_in_location ? textPrimary : textMuted,
+                    lineHeight: 1.4,
+                    flex: 1,
+                  }}
+                >
+                  {editingRecord.check_in_location
+                    ? `📍 ${editingRecord.check_in_location}`
+                    : 'Tap to search & pin Check-In location on map'}
+                </span>
+                <span
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: '8px',
+                    background: THEME.primary + '18',
+                    color: THEME.primary,
+                    fontSize: '10px',
+                    fontWeight: 800,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  🗺️ Map
+                </span>
+              </div>
+              {editingRecord.check_in_gps && (
+                <div style={{ fontSize: '10px', color: textMuted, fontWeight: 600 }}>
+                  🌐 GPS: {editingRecord.check_in_gps}
+                </div>
+              )}
+            </div>
 
-            {/* ✅ CHECK-IN GPS */}
-            <FieldLabel text="Check-In GPS" textMuted={textMuted} />
-            <input
-              type="text"
-              value={editingRecord.check_in_gps ?? ''}
-              onChange={(e) => updateEditField('check_in_gps', e.target.value)}
-              placeholder="e.g. 18.5204,73.8567"
-              style={inputStyle({ cardBg, textPrimary, border })}
-            />
-
-            {/* ✅ CHECK-OUT GPS */}
-            <FieldLabel text="Check-Out GPS" textMuted={textMuted} />
-            <input
-              type="text"
-              value={editingRecord.check_out_gps ?? ''}
-              onChange={(e) => updateEditField('check_out_gps', e.target.value)}
-              placeholder="e.g. 18.5204,73.8567"
-              style={inputStyle({ cardBg, textPrimary, border })}
-            />
+            {/* CHECK-OUT LOCATION (Click to open Map Picker) */}
+            <FieldLabel text="Check-Out Location (Tap to Pin on Map)" textMuted={textMuted} />
+            <div
+              onClick={() => setMapPickerTarget('checkout')}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setMapPickerTarget('checkout');
+                }
+              }}
+              style={{
+                padding: '12px 14px',
+                borderRadius: THEME.radiusMd,
+                border: `1px solid ${
+                  editingRecord.check_out_location ? THEME.red + '60' : border
+                }`,
+                background: dark ? '#0F172A' : '#F8FAFC',
+                cursor: 'pointer',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  marginBottom: editingRecord.check_out_location ? '6px' : 0,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: editingRecord.check_out_location ? textPrimary : textMuted,
+                    lineHeight: 1.4,
+                    flex: 1,
+                  }}
+                >
+                  {editingRecord.check_out_location
+                    ? `📍 ${editingRecord.check_out_location}`
+                    : 'Tap to search & pin Check-Out location on map'}
+                </span>
+                <span
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: '8px',
+                    background: THEME.red + '18',
+                    color: THEME.red,
+                    fontSize: '10px',
+                    fontWeight: 800,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  🗺️ Map
+                </span>
+              </div>
+              {editingRecord.check_out_gps && (
+                <div style={{ fontSize: '10px', color: textMuted, fontWeight: 600 }}>
+                  🌐 GPS: {editingRecord.check_out_gps}
+                </div>
+              )}
+            </div>
 
             {/* REPORTING LOCATION */}
             <FieldLabel text="Reporting Location" textMuted={textMuted} />
@@ -952,15 +1773,125 @@ export const AdminAttendanceEditor = () => {
               style={inputStyle({ cardBg, textPrimary, border })}
             />
 
-            {/* PROJECT */}
-            <FieldLabel text="Project" textMuted={textMuted} />
-            <input
-              type="text"
-              value={editingRecord.project ?? ''}
-              onChange={(e) => updateEditField('project', e.target.value)}
-              placeholder="e.g. Project name"
-              style={inputStyle({ cardBg, textPrimary, border })}
-            />
+            {/* WORK COMPLETED & PROJECTS */}
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginTop: '14px',
+                marginBottom: '6px',
+              }}
+            >
+              <span
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 800,
+                  color: textMuted,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.5px',
+                }}
+              >
+                Work Completed & Projects ({(editingRecord._projects || []).length}/6)
+              </span>
+              {(editingRecord._projects || []).length < 6 && (
+                <button
+                  type="button"
+                  onClick={addProjectSlot}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: '8px',
+                    border: `1px solid ${THEME.primary}40`,
+                    background: THEME.primary + '12',
+                    color: THEME.primary,
+                    fontSize: '10px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    fontFamily: THEME.font,
+                  }}
+                >
+                  + Add Project
+                </button>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {(editingRecord._projects || []).map((proj, pIdx) => (
+                <div
+                  key={pIdx}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: THEME.radiusMd,
+                    border: `1px solid ${border}`,
+                    background: dark ? '#0F172A' : '#F8FAFC',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: '6px',
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: '10px',
+                        fontWeight: 800,
+                        color: THEME.primary,
+                      }}
+                    >
+                      Project {pIdx + 1}
+                    </span>
+                    {(editingRecord._projects || []).length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeProjectSlot(pIdx)}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: THEME.red,
+                          fontSize: '11px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={proj.name || ''}
+                    onChange={(e) =>
+                      updateProjectItem(pIdx, 'name', e.target.value)
+                    }
+                    placeholder="Project Code / Name"
+                    style={{
+                      ...inputStyle({ cardBg, textPrimary, border }),
+                      marginBottom: '6px',
+                      padding: '9px 12px',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <textarea
+                    value={proj.details || ''}
+                    onChange={(e) =>
+                      updateProjectItem(pIdx, 'details', e.target.value)
+                    }
+                    rows={2}
+                    placeholder="Work completed details..."
+                    style={{
+                      ...inputStyle({ cardBg, textPrimary, border }),
+                      resize: 'vertical',
+                      minHeight: '54px',
+                      padding: '9px 12px',
+                      fontSize: '12px',
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
 
             {/* REMARKS */}
             <FieldLabel text="Remarks" textMuted={textMuted} />
@@ -1023,6 +1954,50 @@ export const AdminAttendanceEditor = () => {
           </div>
         </div>
       )}
+
+      {/* INTERACTIVE MAP PICKER MODAL */}
+      <MapLocationPickerModal
+        isOpen={!!mapPickerTarget}
+        title={
+          mapPickerTarget === 'checkin'
+            ? 'Pin Check-In Location'
+            : 'Pin Check-Out Location'
+        }
+        initialGps={
+          mapPickerTarget === 'checkin'
+            ? editingRecord?.check_in_gps
+            : editingRecord?.check_out_gps
+        }
+        initialAddress={
+          mapPickerTarget === 'checkin'
+            ? editingRecord?.check_in_location
+            : editingRecord?.check_out_location
+        }
+        onClose={() => setMapPickerTarget(null)}
+        onConfirm={({ address, gps }) => {
+          if (mapPickerTarget === 'checkin') {
+            setEditingRecord((prev) => ({
+              ...prev,
+              check_in_location: address,
+              check_in_gps: gps,
+            }));
+          } else if (mapPickerTarget === 'checkout') {
+            setEditingRecord((prev) => ({
+              ...prev,
+              check_out_location: address,
+              check_out_gps: gps,
+            }));
+          }
+          setMapPickerTarget(null);
+          toast.success('Exact location & GPS pinned!');
+        }}
+        cardBg={cardBg}
+        textPrimary={textPrimary}
+        textSecondary={textSecondary}
+        textMuted={textMuted}
+        border={border}
+        dark={dark}
+      />
 
       <BottomNavigation theme={theme} />
     </div>
@@ -1182,7 +2157,7 @@ const RecordCard = ({
             {rec.check_out_time && (
               <span>OUT: {String(rec.check_out_time).slice(0, 5)}</span>
             )}
-            {rec.working_hours && <span>⏱ {rec.working_hours}h</span>}
+            {rec.working_hours != null && <span>⏱ {rec.working_hours}h</span>}
           </div>
         </div>
 

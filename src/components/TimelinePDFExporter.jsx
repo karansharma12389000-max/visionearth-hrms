@@ -1,48 +1,67 @@
 // src/components/TimelinePDFExporter.jsx
 //
-// Vision Earth HRMS — Timeline Monthly PDF Exporter (v9 — Full Address)
+// Vision Earthcare HRMS — Official Monthly & Custom-Date Timeline PDF Exporter
 //
-// ✅ Full location addresses (no truncation) with word wrap
-// ✅ Bold, high-contrast text in the dark table
-// ✅ Dynamic row height based on address length
-// ✅ Full dark theme PDF
-// ✅ No map images, no dead code
+// ✅ Full Month export OR Custom Dates multi-select calendar (with activity dots)
+// ✅ Automatically rotates vertical /vision-earth-logo.png to proper horizontal orientation
+// ✅ Official circular royal-blue company stamp ("Vision Earthcare Technologies Pvt Ltd") — no signature
+// ✅ Clean executive A4 document layout with Summary table + full auto-paginated daily logs
 //
 // REQUIRES: jspdf
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
 import { jsPDF } from 'jspdf';
 import { supabase } from '../services/supabase';
-import { getMonthName } from '../utils/helpers';
+import { getMonthName, formatDate } from '../utils/helpers';
 import { useTheme } from '../context/ThemeContext';
 import { THEME, isDark } from '../utils/designTokens';
 
 // ============================================
-// DARK THEME PALETTE
+// CORPORATE PALETTE (Print-Ready Executive Theme)
 // ============================================
-const DARK = {
-  bg: [10, 15, 20],
-  cardBg: [20, 27, 38],
-  cardBgAlt: [25, 33, 45],
-  border: [45, 55, 72],
-  text: [245, 250, 255],
-  textDim: [210, 220, 235],
-  textMuted: [150, 165, 185],
-  accent: [16, 185, 129],
-  accentDark: [5, 150, 105],
-  accentLight: [52, 211, 153],
-  red: [248, 113, 113],
-  amber: [251, 191, 36],
-  blue: [96, 165, 250],
-  purple: [167, 139, 250],
+const BRAND = {
+  primary: [5, 150, 105],       // #059669 Emerald
+  primaryDark: [6, 78, 59],     // #064E3B Deep Forest
+  primarySoft: [236, 253, 245], // #ECFDF5 Mint Tint
+  primaryBorder: [167, 243, 208],
+  ink: [15, 23, 42],            // #0F172A Slate 900
+  inkSecondary: [51, 65, 85],   // #334155 Slate 700
+  inkMuted: [100, 116, 139],    // #64748B Slate 500
+  surface: [248, 250, 252],     // #F8FAFC Slate 50
+  surfaceAlt: [241, 245, 249],  // #F1F5F9 Slate 100
+  border: [226, 232, 240],      // #E2E8F0 Slate 200
+  white: [255, 255, 255],
+  red: [220, 38, 38],
+  redSoft: [254, 242, 242],
+  amber: [217, 119, 6],
+  amberSoft: [255, 251, 235],
+  blue: [37, 99, 235],
+  blueSoft: [239, 246, 255],
+  purple: [124, 58, 237],
+  purpleSoft: [245, 243, 255],
 };
 
 // ============================================
 // HELPERS
 // ============================================
 const pad2 = (n) => String(n).padStart(2, '0');
+
+const dateStrFrom = (year, month, day) =>
+  `${year}-${pad2(month)}-${pad2(day)}`;
+
+const buildCalendarDays = (year, month) => {
+  const firstOfMonth = new Date(year, month - 1, 1);
+  const startWeekday = firstOfMonth.getDay();
+  const daysInMonth = new Date(year, month, 0).getDate();
+
+  const cells = [];
+  for (let i = 0; i < startWeekday; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+  while (cells.length % 7 !== 0) cells.push(null);
+  return cells;
+};
 
 const resolveLocationLabel = (address, gps) => {
   const trimmed = (address || '').trim();
@@ -108,16 +127,216 @@ const fmtDateLong = (dateStr) => {
   }
 };
 
+const fmtDateShort = (dateStr) => {
+  try {
+    const d = new Date(`${dateStr}T12:00:00+05:30`);
+    return d.toLocaleDateString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      weekday: 'short',
+    });
+  } catch {
+    return dateStr;
+  }
+};
+
 const statusInfo = (s) => {
   const map = {
-    P: { label: 'Present', color: DARK.accent },
-    A: { label: 'Absent', color: DARK.red },
-    D: { label: 'Delayed', color: DARK.amber },
-    B: { label: 'Beyond Delay', color: DARK.red },
-    L: { label: 'Leave', color: DARK.blue },
-    F: { label: 'Forgot Out', color: [249, 115, 22] },
+    P: { label: 'Present', color: BRAND.primary, bg: BRAND.primarySoft },
+    Present: { label: 'Present', color: BRAND.primary, bg: BRAND.primarySoft },
+    A: { label: 'Absent', color: BRAND.red, bg: BRAND.redSoft },
+    Absent: { label: 'Absent', color: BRAND.red, bg: BRAND.redSoft },
+    D: { label: 'Delayed', color: BRAND.amber, bg: BRAND.amberSoft },
+    Delayed: { label: 'Delayed', color: BRAND.amber, bg: BRAND.amberSoft },
+    B: { label: 'Beyond Delay', color: BRAND.red, bg: BRAND.redSoft },
+    'Beyond Delay': { label: 'Beyond Delay', color: BRAND.red, bg: BRAND.redSoft },
+    L: { label: 'Leave', color: BRAND.blue, bg: BRAND.blueSoft },
+    Leave: { label: 'Leave', color: BRAND.blue, bg: BRAND.blueSoft },
+    F: { label: 'Forgot Out', color: BRAND.amber, bg: BRAND.amberSoft },
+    Forgotten: { label: 'Forgot Out', color: BRAND.amber, bg: BRAND.amberSoft },
   };
-  return map[s] || { label: s || '—', color: DARK.textMuted };
+  return map[s] || { label: s || 'Recorded', color: BRAND.inkMuted, bg: BRAND.surfaceAlt };
+};
+
+// ============================================
+// LOAD & NORMALIZE HORIZONTAL LOGO
+// Automatically rotates vertical VEC logo (-90 deg) so text is horizontal
+// ============================================
+const loadCompanyLogoHorizontal = () => {
+  return new Promise((resolve) => {
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const w = img.naturalWidth || 200;
+          const h = img.naturalHeight || 200;
+          const isVertical = h > w * 1.05;
+
+          const canvas = document.createElement('canvas');
+          const ctx = canvas.getContext('2d');
+
+          if (isVertical) {
+            canvas.width = h;
+            canvas.height = w;
+            ctx.translate(h / 2, w / 2);
+            ctx.rotate(-Math.PI / 2);
+            ctx.drawImage(img, -w / 2, -h / 2, w, h);
+          } else {
+            canvas.width = w;
+            canvas.height = h;
+            ctx.drawImage(img, 0, 0, w, h);
+          }
+
+          resolve({
+            dataUrl: canvas.toDataURL('image/png'),
+            aspect: canvas.width / canvas.height,
+          });
+        } catch {
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = '/vision-earth-logo.png';
+    } catch {
+      resolve(null);
+    }
+  });
+};
+
+// ============================================
+// GENERATE OFFICIAL CIRCULAR COMPANY STAMP (NO SIGNATURE)
+// ============================================
+const createCompanyStampDataUrl = () => {
+  try {
+    const size = 440;
+    const cx = size / 2;
+    const cy = size / 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+
+    const ink = '#1E40AF';
+    ctx.strokeStyle = ink;
+    ctx.fillStyle = ink;
+
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 198, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 187, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 126, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const ringText = 'VISION EARTHCARE TECHNOLOGIES PVT LTD  •  ';
+    const textRadius = 156;
+    ctx.font = 'bold 25px Helvetica, Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const totalChars = ringText.length;
+    const startAngle = -Math.PI * 0.85;
+    const stepAngle = (Math.PI * 2) / totalChars;
+
+    for (let i = 0; i < totalChars; i++) {
+      const angle = startAngle + i * stepAngle;
+      ctx.save();
+      ctx.translate(
+        cx + Math.cos(angle) * textRadius,
+        cy + Math.sin(angle) * textRadius
+      );
+      ctx.rotate(angle + Math.PI / 2);
+      ctx.fillText(ringText[i], 0, 0);
+      ctx.restore();
+    }
+
+    ctx.font = 'bold 24px Helvetica, Arial, sans-serif';
+    ctx.fillText('VERIFIED', cx, cy - 16);
+
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 72, cy + 4);
+    ctx.lineTo(cx + 72, cy + 4);
+    ctx.stroke();
+
+    ctx.font = 'bold 18px Helvetica, Arial, sans-serif';
+    ctx.fillText('HRMS RECORD', cx, cy + 26);
+
+    return canvas.toDataURL('image/png');
+  } catch {
+    return null;
+  }
+};
+
+// ============================================
+// FETCH MONTH ACTIVITY DATES (FOR CALENDAR DOTS)
+// ============================================
+const fetchMonthActivityDates = async (employeeId, year, month) => {
+  if (!employeeId) return new Set();
+  const mm = pad2(month);
+  const startDate = `${year}-${mm}-01`;
+  const lastDay = new Date(year, month, 0).getDate();
+  const endDate = `${year}-${mm}-${pad2(lastDay)}`;
+  const dayStart = new Date(`${startDate}T00:00:00+05:30`).toISOString();
+  const dayEnd = new Date(`${endDate}T23:59:59.999+05:30`).toISOString();
+
+  const set = new Set();
+  try {
+    const [pingsRes, cioRes, attRes] = await Promise.all([
+      supabase
+        .from('location_pings')
+        .select('ping_time')
+        .eq('employee_id', employeeId)
+        .gte('ping_time', dayStart)
+        .lte('ping_time', dayEnd),
+      supabase
+        .from('check_in_out')
+        .select('check_in_time')
+        .eq('employee_id', employeeId)
+        .gte('check_in_time', dayStart)
+        .lte('check_in_time', dayEnd),
+      supabase
+        .from('attendance')
+        .select('attendance_date')
+        .eq('employee_id', employeeId)
+        .gte('attendance_date', startDate)
+        .lte('attendance_date', endDate),
+    ]);
+
+    const istDate = (iso) => {
+      try {
+        return new Date(iso).toLocaleDateString('en-CA', {
+          timeZone: 'Asia/Kolkata',
+        });
+      } catch {
+        return null;
+      }
+    };
+
+    (pingsRes.data || []).forEach((p) => {
+      const d = istDate(p.ping_time);
+      if (d) set.add(d);
+    });
+    (cioRes.data || []).forEach((c) => {
+      const d = istDate(c.check_in_time);
+      if (d) set.add(d);
+    });
+    (attRes.data || []).forEach((a) => {
+      if (a.attendance_date) set.add(a.attendance_date);
+    });
+  } catch (err) {
+    console.warn('fetchMonthActivityDates failed:', err);
+  }
+  return set;
 };
 
 // ============================================
@@ -141,7 +360,7 @@ const fetchDayEvents = async (employeeId, dateStr) => {
     supabase
       .from('check_in_out')
       .select(
-        'id, check_in_time, check_out_time, check_in_address, check_out_address, check_in_gps, check_out_gps, status'
+        'id, check_in_time, check_out_time, check_in_address, check_out_address, check_in_gps, check_out_gps, working_hours, status'
       )
       .eq('employee_id', employeeId)
       .gte('check_in_time', dayStart)
@@ -185,7 +404,7 @@ const fetchDayEvents = async (employeeId, dateStr) => {
 
   const events = [];
 
-  if (checkInTime && checkInGps) {
+  if (checkInTime && (checkInGps || checkInAddress)) {
     const dt = checkInTime instanceof Date ? checkInTime : new Date(checkInTime);
     if (!isNaN(dt.getTime())) {
       events.push({
@@ -200,11 +419,12 @@ const fetchDayEvents = async (employeeId, dateStr) => {
     events.push({
       type: 'ping',
       time: p.ping_time,
-      location_name: p.location_name || null,
+      location_name:
+        p.location_name || resolveLocationLabel(null, `${p.lat},${p.lng}`),
     });
   });
 
-  if (checkOutTime && checkOutGps) {
+  if (checkOutTime && (checkOutGps || checkOutAddress)) {
     const dt =
       checkOutTime instanceof Date ? checkOutTime : new Date(checkOutTime);
     if (!isNaN(dt.getTime())) {
@@ -219,24 +439,17 @@ const fetchDayEvents = async (employeeId, dateStr) => {
   events.sort((a, b) => new Date(a.time) - new Date(b.time));
 
   const totalPings = events.filter((e) => e.type === 'ping').length;
-  const hasCheckIn = events.some((e) => e.type === 'checkin');
-  const hasCheckOut = events.some((e) => e.type === 'checkout');
   const checkInEvent = events.find((e) => e.type === 'checkin');
   const checkOutEvent = events.find((e) => e.type === 'checkout');
+  const hoursVal = att?.working_hours ?? cio?.working_hours ?? null;
 
   const summary = {
     status: att?.status || null,
     totalEvents: events.length,
     totalPings,
-    hasCheckIn,
-    hasCheckOut,
-    checkInTime: checkInEvent
-      ? fmtTimeOnly(new Date(checkInEvent.time))
-      : '—',
-    checkOutTime: checkOutEvent
-      ? fmtTimeOnly(new Date(checkOutEvent.time))
-      : '—',
-    workingHours: att?.working_hours ?? null,
+    checkInTime: checkInEvent ? fmtTimeOnly(new Date(checkInEvent.time)) : '—',
+    checkOutTime: checkOutEvent ? fmtTimeOnly(new Date(checkOutEvent.time)) : '—',
+    workingHours: hoursVal,
   };
 
   return { events, summary };
@@ -250,14 +463,62 @@ export const TimelinePDFExporter = ({ employeeId, employeeName }) => {
   const dark = isDark(theme);
 
   const now = new Date();
+  const todayIST = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
   const [showModal, setShowModal] = useState(false);
+  const [exportMode, setExportMode] = useState('month'); // 'month' | 'custom'
   const [exportMonth, setExportMonth] = useState(now.getMonth() + 1);
   const [exportYear, setExportYear] = useState(now.getFullYear());
+
+  // Custom date calendar state
+  const [calMonth, setCalMonth] = useState(now.getMonth() + 1);
+  const [calYear, setCalYear] = useState(now.getFullYear());
+  const [activityDates, setActivityDates] = useState(new Set());
+  const [selectedCustomDates, setSelectedCustomDates] = useState([]);
+  const [loadingCal, setLoadingCal] = useState(false);
+
   const [generating, setGenerating] = useState(false);
   const [progress, setProgress] = useState('');
 
+  // Load activity dots when custom calendar is visible
+  useEffect(() => {
+    if (!showModal || exportMode !== 'custom' || !employeeId) return;
+    let cancelled = false;
+    (async () => {
+      setLoadingCal(true);
+      const set = await fetchMonthActivityDates(employeeId, calYear, calMonth);
+      if (!cancelled) {
+        setActivityDates(set);
+        setLoadingCal(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [showModal, exportMode, employeeId, calYear, calMonth]);
+
+  const toggleCustomDate = (ds) => {
+    if (!ds || ds > todayIST) return;
+    setSelectedCustomDates((prev) =>
+      prev.includes(ds) ? prev.filter((d) => d !== ds) : [...prev, ds].sort()
+    );
+  };
+
+  const selectAllActiveInMonth = () => {
+    const active = Array.from(activityDates)
+      .filter((d) => d <= todayIST)
+      .sort();
+    if (active.length === 0) {
+      toast('No active dates in this month', { icon: '📅' });
+      return;
+    }
+    setSelectedCustomDates((prev) =>
+      Array.from(new Set([...prev, ...active])).sort()
+    );
+  };
+
   // ============================================
-  // GENERATE PDF
+  // GENERATE OFFICIAL PDF
   // ============================================
   const generatePDF = async () => {
     if (!employeeId) {
@@ -265,625 +526,760 @@ export const TimelinePDFExporter = ({ employeeId, employeeName }) => {
       return;
     }
 
+    if (exportMode === 'custom' && selectedCustomDates.length === 0) {
+      toast.error('Please select at least one date on the calendar');
+      return;
+    }
+
     try {
       setGenerating(true);
-      setProgress('Preparing...');
+      setProgress('Loading employee profile & company seal...');
 
-      const mm = pad2(exportMonth);
-      const lastDay = new Date(exportYear, exportMonth, 0).getDate();
-      const todayIST = new Date().toLocaleDateString('en-CA', {
-        timeZone: 'Asia/Kolkata',
-      });
+      let targetDays = [];
+      let periodLabel = '';
+      let fileSuffix = '';
 
-      const allDays = Array.from({ length: lastDay }, (_, i) => {
-        const day = i + 1;
-        return `${exportYear}-${mm}-${pad2(day)}`;
-      }).filter((d) => d <= todayIST);
+      if (exportMode === 'custom') {
+        targetDays = [...selectedCustomDates].filter((d) => d <= todayIST).sort();
+        if (targetDays.length === 1) {
+          periodLabel = fmtDateLong(targetDays[0]);
+          fileSuffix = targetDays[0];
+        } else {
+          periodLabel = `${formatDate(targetDays[0])} to ${formatDate(
+            targetDays[targetDays.length - 1]
+          )} (${targetDays.length} Selected Days)`;
+          fileSuffix = `${targetDays[0]}_to_${targetDays[targetDays.length - 1]}`;
+        }
+      } else {
+        const mm = pad2(exportMonth);
+        const lastDay = new Date(exportYear, exportMonth, 0).getDate();
+        targetDays = Array.from({ length: lastDay }, (_, i) => {
+          const day = i + 1;
+          return `${exportYear}-${mm}-${pad2(day)}`;
+        }).filter((d) => d <= todayIST);
+        periodLabel = `${getMonthName(exportMonth)} ${exportYear}`;
+        fileSuffix = `${getMonthName(exportMonth)}_${exportYear}`;
+      }
 
-      if (allDays.length === 0) {
-        toast.error('No days to export for this month');
+      if (targetDays.length === 0) {
+        toast.error('No valid past/current dates to export');
         setGenerating(false);
         return;
       }
 
-      setProgress(`Fetching ${allDays.length} days…`);
-      const fetchPromises = allDays.map(async (d) => {
-        try {
-          const res = await fetchDayEvents(employeeId, d);
-          return { date: d, ...res };
-        } catch (err) {
-          console.warn('Fetch error for', d, err);
-          return { date: d, events: [], summary: null };
-        }
-      });
+      const [empRes, logoObj] = await Promise.all([
+        supabase
+          .from('employees')
+          .select('name, employee_id, department, designation, company, email, phone')
+          .eq('id', employeeId)
+          .maybeSingle(),
+        loadCompanyLogoHorizontal(),
+      ]);
 
-      const dayData = await Promise.all(fetchPromises);
-      setProgress('Building PDF...');
+      const stampDataUrl = createCompanyStampDataUrl();
+
+      const empProfile = empRes.data || {};
+      const displayEmpName = (empProfile.name || employeeName || 'Employee').trim();
+      const displayEmpCode = empProfile.employee_id || '—';
+      const displayDept = empProfile.department || '—';
+      const displayDesignation = empProfile.designation || '';
+      const displayCompany = empProfile.company || 'VISION EARTHCARE TECHNOLOGIES PVT LTD';
+
+      setProgress(`Fetching ${targetDays.length} day(s) of timeline logs…`);
+      const dayData = await Promise.all(
+        targetDays.map(async (d) => {
+          try {
+            const res = await fetchDayEvents(employeeId, d);
+            return { date: d, ...res };
+          } catch (err) {
+            console.warn('Fetch error for', d, err);
+            return { date: d, events: [], summary: null };
+          }
+        })
+      );
+
+      setProgress('Formatting official report...');
 
       const pdf = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4' });
-      const pageW = pdf.internal.pageSize.getWidth();
-      const pageH = pdf.internal.pageSize.getHeight();
+      const pageW = pdf.internal.pageSize.getWidth();   // 210mm
+      const pageH = pdf.internal.pageSize.getHeight();  // 297mm
+      const margin = 14;
+      const contentW = pageW - margin * 2;              // 182mm
 
-      const nonEmptyDays = dayData.filter((d) => d.events.length > 0);
-      const pagesToRender = nonEmptyDays.length > 0 ? nonEmptyDays : dayData;
+      // In Custom mode, include ALL user-selected days even if 0 events; in Month mode, include active days
+      const pagesToRender =
+        exportMode === 'custom'
+          ? dayData
+          : dayData.filter((d) => d.events.length > 0).length > 0
+          ? dayData.filter((d) => d.events.length > 0)
+          : dayData;
 
-      const totalDays = pagesToRender.length;
-      const totalEvents = pagesToRender.reduce(
-        (sum, d) => sum + d.events.length,
-        0
-      );
+      const totalActiveDays = pagesToRender.filter((d) => d.events.length > 0).length;
+      const totalEvents = pagesToRender.reduce((s, d) => s + d.events.length, 0);
       const totalPings = pagesToRender.reduce(
-        (sum, d) => sum + (d.summary?.totalPings || 0),
+        (s, d) => s + (d.summary?.totalPings || 0),
         0
       );
+      const totalHours = pagesToRender.reduce((s, d) => {
+        const h = parseFloat(d.summary?.workingHours);
+        return s + (Number.isFinite(h) ? h : 0);
+      }, 0);
 
-      const paintDarkBg = () => {
-        pdf.setFillColor(DARK.bg[0], DARK.bg[1], DARK.bg[2]);
-        pdf.rect(0, 0, pageW, pageH, 'F');
+      const generatedOnStr = new Date().toLocaleDateString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+
+      // --------------------------------------------
+      // SHARED HORIZONTAL LETTERHEAD & FOOTER DRAWERS
+      // --------------------------------------------
+      const drawLetterhead = (subtitleRight) => {
+        pdf.setFillColor(...BRAND.primary);
+        pdf.rect(0, 0, pageW, 3.5, 'F');
+
+        pdf.setFillColor(...BRAND.surface);
+        pdf.rect(0, 3.5, pageW, 28, 'F');
+
+        pdf.setDrawColor(...BRAND.border);
+        pdf.setLineWidth(0.35);
+        pdf.line(0, 31.5, pageW, 31.5);
+
+        const logoBoxX = margin;
+        const logoBoxY = 7.5;
+        const logoBoxW = 28;
+        const logoBoxH = 19;
+        pdf.setFillColor(...BRAND.white);
+        pdf.roundedRect(logoBoxX, logoBoxY, logoBoxW, logoBoxH, 2.5, 2.5, 'F');
+        pdf.setDrawColor(...BRAND.primaryBorder);
+        pdf.setLineWidth(0.35);
+        pdf.roundedRect(logoBoxX, logoBoxY, logoBoxW, logoBoxH, 2.5, 2.5, 'S');
+
+        if (logoObj?.dataUrl) {
+          const innerPad = 2;
+          const maxW = logoBoxW - innerPad * 2;
+          const maxH = logoBoxH - innerPad * 2;
+          let drawW = maxW;
+          let drawH = drawW / (logoObj.aspect || 1.4);
+          if (drawH > maxH) {
+            drawH = maxH;
+            drawW = drawH * (logoObj.aspect || 1.4);
+          }
+          const drawX = logoBoxX + (logoBoxW - drawW) / 2;
+          const drawY = logoBoxY + (logoBoxH - drawH) / 2;
+          pdf.addImage(logoObj.dataUrl, 'PNG', drawX, drawY, drawW, drawH);
+        } else {
+          pdf.setTextColor(...BRAND.primary);
+          pdf.setFont('helvetica', 'bold');
+          pdf.setFontSize(10);
+          pdf.text('VEC', logoBoxX + logoBoxW / 2, logoBoxY + 11.5, {
+            align: 'center',
+          });
+        }
+
+        const textX = logoBoxX + logoBoxW + 5;
+        pdf.setTextColor(...BRAND.ink);
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(13.5);
+        pdf.text('VISION EARTHCARE', textX, 14.5);
+
+        pdf.setTextColor(...BRAND.primary);
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(7.5);
+        pdf.text('HUMAN RESOURCE MANAGEMENT SYSTEM', textX, 19.5);
+
+        pdf.setTextColor(...BRAND.inkMuted);
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(7);
+        pdf.text('People  ·  Projects  ·  A Greener Tomorrow', textX, 24.2);
+
+        pdf.setTextColor(...BRAND.primaryDark);
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(10);
+        pdf.text('OFFICIAL TIMELINE REPORT', pageW - margin, 14.5, {
+          align: 'right',
+        });
+
+        pdf.setTextColor(...BRAND.inkSecondary);
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(8);
+        pdf.text(subtitleRight || periodLabel, pageW - margin, 20, {
+          align: 'right',
+        });
+
+        pdf.setTextColor(...BRAND.inkMuted);
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(7);
+        pdf.text(`Generated: ${generatedOnStr}`, pageW - margin, 24.5, {
+          align: 'right',
+        });
+      };
+
+      // Official Stamp Authorization Block (Stamp ONLY — no signature)
+      const drawOfficialStampBlock = (topY) => {
+        const blockH = 34;
+        pdf.setFillColor(...BRAND.surface);
+        pdf.roundedRect(margin, topY, contentW, blockH, 2.5, 2.5, 'F');
+        pdf.setDrawColor(...BRAND.border);
+        pdf.setLineWidth(0.3);
+        pdf.roundedRect(margin, topY, contentW, blockH, 2.5, 2.5, 'S');
+
+        pdf.setTextColor(...BRAND.ink);
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(8.5);
+        pdf.text('OFFICIAL HRMS VERIFICATION & COMPANY SEAL', margin + 5, topY + 8);
+
+        pdf.setTextColor(...BRAND.inkSecondary);
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(7.5);
+        pdf.text(
+          'This document is an official system-generated attendance and GPS location timeline record',
+          margin + 5,
+          topY + 14.5
+        );
+        pdf.text(
+          'authenticated under Vision Earthcare Technologies Pvt Ltd HRMS records.',
+          margin + 5,
+          topY + 19.5
+        );
+
+        pdf.setTextColor(...BRAND.inkMuted);
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(7.2);
+        pdf.text(
+          `Vision Earthcare Technologies Pvt Ltd   |   Issued: ${generatedOnStr}`,
+          margin + 5,
+          topY + 27.5
+        );
+
+        if (stampDataUrl) {
+          const stampSize = 28;
+          const stampX = pageW - margin - stampSize - 6;
+          const stampY = topY + (blockH - stampSize) / 2;
+          pdf.addImage(stampDataUrl, 'PNG', stampX, stampY, stampSize, stampSize);
+        }
+      };
+
+      const drawFooter = (pageNum, totalPages) => {
+        const lineY = pageH - 12;
+        pdf.setDrawColor(...BRAND.border);
+        pdf.setLineWidth(0.3);
+        pdf.line(margin, lineY, pageW - margin, lineY);
+
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(7);
+        pdf.setTextColor(...BRAND.inkMuted);
+        pdf.text(
+          'Vision Earthcare Technologies Pvt Ltd  ·  Official HRMS Timeline Record',
+          margin,
+          pageH - 7.5
+        );
+        pdf.setFont('helvetica', 'bold');
+        pdf.text(`Page ${pageNum} of ${totalPages}`, pageW - margin, pageH - 7.5, {
+          align: 'right',
+        });
       };
 
       // ═══════════════════════════════════════
-      // COVER PAGE
+      // PAGE 1: OFFICIAL COVER & SUMMARY
       // ═══════════════════════════════════════
-      paintDarkBg();
+      drawLetterhead(periodLabel);
 
-      pdf.setFillColor(4, 47, 46);
-      pdf.rect(0, 0, pageW, 95, 'F');
-      pdf.setFillColor(6, 78, 59);
-      pdf.rect(0, 0, pageW, 88, 'F');
-      pdf.setFillColor(DARK.accent[0], DARK.accent[1], DARK.accent[2]);
-      pdf.rect(0, 0, pageW, 4, 'F');
-      pdf.setFillColor(DARK.accentDark[0], DARK.accentDark[1], DARK.accentDark[2]);
-      pdf.rect(0, 88, pageW, 3, 'F');
+      let y = 38;
 
-      pdf.setFillColor(24, 220, 160);
-      for (let dx = 0; dx < 5; dx++) {
-        for (let dy = 0; dy < 5; dy++) {
-          pdf.circle(pageW - 20 - dx * 5, 20 + dy * 5, 0.8, 'F');
-        }
-      }
-      pdf.setFillColor(6, 78, 59);
-      pdf.rect(pageW - 50, 12, 50, 40, 'F');
+      pdf.setFillColor(...BRAND.primaryDark);
+      pdf.roundedRect(margin, y, contentW, 18, 3, 3, 'F');
+      pdf.setFillColor(...BRAND.primary);
+      pdf.roundedRect(margin, y, 3.5, 18, 2, 2, 'F');
 
-      pdf.setFillColor(8, 120, 85);
-      pdf.circle(pageW - 25, 70, 20, 'F');
-      pdf.setFillColor(DARK.accent[0], DARK.accent[1], DARK.accent[2]);
-      pdf.circle(pageW - 25, 70, 14, 'F');
-      pdf.setFillColor(6, 78, 59);
-      pdf.circle(pageW - 25, 70, 8, 'F');
-
-      pdf.setFillColor(255, 255, 255);
-      pdf.circle(26, 28, 9, 'F');
-      pdf.setFillColor(DARK.accent[0], DARK.accent[1], DARK.accent[2]);
-      pdf.circle(26, 28, 7, 'F');
-      pdf.setTextColor(255, 255, 255);
+      pdf.setTextColor(...BRAND.white);
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(11);
-      pdf.text('VE', 26, 30, { align: 'center' });
-
-      pdf.setTextColor(255, 255, 255);
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(30);
-      pdf.text('VISION EARTH', 42, 25);
-
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(10);
-      pdf.setTextColor(167, 243, 208);
-      pdf.text('HUMAN RESOURCE MANAGEMENT SYSTEM', 42, 32);
-
-      pdf.setFillColor(DARK.accent[0], DARK.accent[1], DARK.accent[2]);
-      pdf.rect(42, 36, 30, 1, 'F');
-
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(22);
-      pdf.setTextColor(255, 255, 255);
-      pdf.text('Employee', 20, 60);
-      pdf.text('Timeline Report', 20, 72);
-
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(9);
-      pdf.setTextColor(167, 243, 208);
-      pdf.text('MONTHLY ATTENDANCE & ACTIVITY SUMMARY', 20, 81);
-
-      pdf.setFillColor(DARK.accent[0], DARK.accent[1], DARK.accent[2]);
-      pdf.rect(0, 91, pageW, 2, 'F');
-
-      const badgeX = pageW - 60;
-      const badgeY = 68;
-      const badgeW = 45;
-      const badgeH = 34;
-
-      pdf.setFillColor(0, 0, 0);
-      pdf.roundedRect(badgeX + 1, badgeY + 1, badgeW, badgeH, 5, 5, 'F');
-      pdf.setFillColor(DARK.cardBg[0], DARK.cardBg[1], DARK.cardBg[2]);
-      pdf.roundedRect(badgeX, badgeY, badgeW, badgeH, 5, 5, 'F');
-      pdf.setFillColor(DARK.accent[0], DARK.accent[1], DARK.accent[2]);
-      pdf.roundedRect(badgeX, badgeY, badgeW, 4, 5, 5, 'F');
-      pdf.rect(badgeX, badgeY + 3, badgeW, 2, 'F');
-
-      pdf.setTextColor(DARK.accentLight[0], DARK.accentLight[1], DARK.accentLight[2]);
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(20);
-      pdf.text(
-        getMonthName(exportMonth).toUpperCase().slice(0, 3),
-        badgeX + badgeW / 2,
-        badgeY + 18,
-        { align: 'center' }
-      );
-
-      pdf.setTextColor(DARK.textDim[0], DARK.textDim[1], DARK.textDim[2]);
       pdf.setFontSize(13);
-      pdf.text(String(exportYear), badgeX + badgeW / 2, badgeY + 28, {
-        align: 'center',
-      });
+      pdf.text(
+        exportMode === 'custom'
+          ? 'Employee Custom-Date Attendance & Location Timeline'
+          : 'Employee Monthly Attendance & Location Timeline',
+        margin + 8,
+        y + 8
+      );
 
-      let y = 115;
-
-      pdf.setFillColor(DARK.cardBgAlt[0], DARK.cardBgAlt[1], DARK.cardBgAlt[2]);
-      pdf.roundedRect(20, y, pageW - 40, 42, 4, 4, 'F');
-      pdf.setDrawColor(DARK.border[0], DARK.border[1], DARK.border[2]);
-      pdf.setLineWidth(0.4);
-      pdf.roundedRect(20, y, pageW - 40, 42, 4, 4, 'S');
-
-      pdf.setFillColor(DARK.accent[0], DARK.accent[1], DARK.accent[2]);
-      pdf.roundedRect(20, y, 3, 42, 4, 4, 'F');
-      pdf.rect(21.5, y, 1.5, 42, 'F');
-
-      pdf.setTextColor(DARK.accentLight[0], DARK.accentLight[1], DARK.accentLight[2]);
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(7);
-      pdf.text('EMPLOYEE', 28, y + 8);
-
-      pdf.setTextColor(DARK.text[0], DARK.text[1], DARK.text[2]);
-      pdf.setFontSize(22);
-      pdf.text(employeeName || 'Employee', 28, y + 20);
-
-      pdf.setTextColor(DARK.textDim[0], DARK.textDim[1], DARK.textDim[2]);
+      pdf.setTextColor(...BRAND.primaryBorder);
       pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(9);
+      pdf.setFontSize(8);
       pdf.text(
-        `Report Period:  ${getMonthName(exportMonth)} ${exportYear}`,
-        28,
-        y + 29
-      );
-      pdf.text(
-        `Generated:  ${new Date().toLocaleDateString('en-IN', {
-          timeZone: 'Asia/Kolkata',
-          day: '2-digit',
-          month: 'short',
-          year: 'numeric',
-        })}`,
-        28,
-        y + 36
+        `Official Field & Office Activity Log  |  Period: ${periodLabel}`,
+        margin + 8,
+        y + 13.8
       );
 
-      pdf.setTextColor(DARK.textMuted[0], DARK.textMuted[1], DARK.textMuted[2]);
+      y += 23;
+
+      // Employee Details Card
+      const infoH = 32;
+      pdf.setFillColor(...BRAND.white);
+      pdf.roundedRect(margin, y, contentW, infoH, 3, 3, 'F');
+      pdf.setDrawColor(...BRAND.border);
+      pdf.setLineWidth(0.35);
+      pdf.roundedRect(margin, y, contentW, infoH, 3, 3, 'S');
+
+      pdf.setFillColor(...BRAND.surfaceAlt);
+      pdf.rect(margin + 0.2, y + 0.2, contentW - 0.4, 7, 'F');
+      pdf.setTextColor(...BRAND.inkSecondary);
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(7);
-      pdf.text('VISION EARTH HRMS', pageW - 26, y + 36, {
-        align: 'right',
-      });
+      pdf.setFontSize(7.5);
+      pdf.text('EMPLOYEE INFORMATION', margin + 4, y + 4.8);
 
-      // KPI CARDS
-      y += 60;
+      const midX = margin + contentW / 2 + 2;
 
-      const cards = [
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(...BRAND.inkMuted);
+      pdf.setFont('helvetica', 'bold');
+      pdf.text('EMPLOYEE NAME:', margin + 4, y + 13.5);
+      pdf.setTextColor(...BRAND.ink);
+      pdf.setFontSize(9);
+      pdf.text(displayEmpName, margin + 35, y + 13.5);
+
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(...BRAND.inkMuted);
+      pdf.text('EMPLOYEE ID:', midX, y + 13.5);
+      pdf.setTextColor(...BRAND.ink);
+      pdf.setFontSize(8.5);
+      pdf.text(displayEmpCode, midX + 26, y + 13.5);
+
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(...BRAND.inkMuted);
+      pdf.text('DEPARTMENT:', margin + 4, y + 20.5);
+      pdf.setTextColor(...BRAND.inkSecondary);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(8.5);
+      pdf.text(
+        displayDesignation ? `${displayDept} (${displayDesignation})` : displayDept,
+        margin + 35,
+        y + 20.5
+      );
+
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(...BRAND.inkMuted);
+      pdf.setFont('helvetica', 'bold');
+      pdf.text('COMPANY:', midX, y + 20.5);
+      pdf.setTextColor(...BRAND.inkSecondary);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(8.5);
+      pdf.text(displayCompany, midX + 26, y + 20.5);
+
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(...BRAND.inkMuted);
+      pdf.setFont('helvetica', 'bold');
+      pdf.text('REPORT PERIOD:', margin + 4, y + 27.5);
+      pdf.setTextColor(...BRAND.primary);
+      pdf.setFontSize(8.2);
+      pdf.text(periodLabel, margin + 35, y + 27.5);
+
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(...BRAND.inkMuted);
+      pdf.text('ISSUE DATE:', midX, y + 27.5);
+      pdf.setTextColor(...BRAND.inkSecondary);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(8.5);
+      pdf.text(generatedOnStr, midX + 26, y + 27.5);
+
+      y += infoH + 6;
+
+      // 4 KPI Summary Cards
+      const kpis = [
         {
-          value: totalDays,
-          label: 'DAYS WITH ACTIVITY',
-          sub: 'active days',
-          color: [16, 185, 129],
-          darkColor: [5, 150, 105],
-          icon: 'date',
+          label: exportMode === 'custom' ? 'SELECTED DAYS' : 'ACTIVE DAYS',
+          value: String(
+            exportMode === 'custom' ? pagesToRender.length : totalActiveDays
+          ),
+          sub: exportMode === 'custom' ? `${totalActiveDays} with activity` : 'Days logged',
+          accent: BRAND.primary,
+          bg: BRAND.primarySoft,
         },
         {
-          value: totalEvents,
-          label: 'TOTAL EVENTS',
-          sub: 'check-ins + pings',
-          color: [59, 130, 246],
-          darkColor: [37, 99, 235],
-          icon: 'chart',
+          label: 'TOTAL HOURS',
+          value: `${totalHours.toFixed(1)}h`,
+          sub: 'Recorded duration',
+          accent: BRAND.blue,
+          bg: BRAND.blueSoft,
         },
         {
-          value: totalPings,
-          label: 'TOTAL PINGS',
-          sub: 'location updates',
-          color: [139, 92, 246],
-          darkColor: [124, 58, 237],
-          icon: 'pin',
+          label: 'TIMELINE EVENTS',
+          value: String(totalEvents),
+          sub: 'Check-in/out & pings',
+          accent: BRAND.purple,
+          bg: BRAND.purpleSoft,
+        },
+        {
+          label: 'LOCATION PINGS',
+          value: String(totalPings),
+          sub: 'Route checkpoints',
+          accent: BRAND.amber,
+          bg: BRAND.amberSoft,
         },
       ];
 
-      const cardW = (pageW - 40 - 8) / 3;
-      const cardH = 44;
+      const kpiGap = 3.5;
+      const kpiW = (contentW - kpiGap * 3) / 4;
+      const kpiH = 22;
 
-      cards.forEach((c, i) => {
-        const x = 20 + i * (cardW + 4);
+      kpis.forEach((k, idx) => {
+        const kx = margin + idx * (kpiW + kpiGap);
+        pdf.setFillColor(...k.bg);
+        pdf.roundedRect(kx, y, kpiW, kpiH, 2.5, 2.5, 'F');
+        pdf.setDrawColor(...BRAND.border);
+        pdf.setLineWidth(0.25);
+        pdf.roundedRect(kx, y, kpiW, kpiH, 2.5, 2.5, 'S');
 
-        pdf.setFillColor(0, 0, 0);
-        pdf.roundedRect(x + 1, y + 1.2, cardW, cardH, 4, 4, 'F');
+        pdf.setFillColor(...k.accent);
+        pdf.rect(kx, y, kpiW, 1.8, 'F');
 
-        pdf.setFillColor(c.color[0], c.color[1], c.color[2]);
-        pdf.roundedRect(x, y, cardW, cardH, 4, 4, 'F');
+        pdf.setTextColor(...BRAND.inkMuted);
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(6.5);
+        pdf.text(k.label, kx + 3.5, y + 6.5);
 
-        pdf.setFillColor(
-          Math.min(255, c.color[0] + 25),
-          Math.min(255, c.color[1] + 25),
-          Math.min(255, c.color[2] + 25)
-        );
-        pdf.roundedRect(x, y, cardW, cardH / 2, 4, 4, 'F');
-        pdf.rect(x, y + cardH / 2 - 2, cardW, 2, 'F');
+        pdf.setTextColor(...k.accent);
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(13.5);
+        pdf.text(k.value, kx + 3.5, y + 13.8);
 
-        const iconCX = x + 12;
-        const iconCY = y + 13;
-        pdf.setFillColor(255, 255, 255);
-        pdf.circle(iconCX, iconCY, 5.5, 'F');
+        pdf.setTextColor(...BRAND.inkMuted);
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(6.5);
+        pdf.text(k.sub, kx + 3.5, y + 18.8);
+      });
 
-        pdf.setDrawColor(c.color[0], c.color[1], c.color[2]);
-        pdf.setFillColor(c.color[0], c.color[1], c.color[2]);
-        pdf.setLineWidth(0.5);
+      y += kpiH + 7;
 
-        if (c.icon === 'date') {
-          pdf.roundedRect(iconCX - 3, iconCY - 2.5, 6, 5, 0.6, 0.6, 'S');
-          pdf.setLineWidth(0.8);
-          pdf.line(iconCX - 3, iconCY - 0.8, iconCX + 3, iconCY - 0.8);
-          pdf.line(iconCX - 1.5, iconCY - 3.5, iconCX - 1.5, iconCY - 1.5);
-          pdf.line(iconCX + 1.5, iconCY - 3.5, iconCX + 1.5, iconCY - 1.5);
-          pdf.circle(iconCX - 1, iconCY + 1.2, 0.4, 'F');
-          pdf.circle(iconCX + 1, iconCY + 1.2, 0.4, 'F');
-        } else if (c.icon === 'chart') {
-          pdf.roundedRect(iconCX - 3, iconCY + 0.2, 1.3, 2.3, 0.2, 0.2, 'F');
-          pdf.roundedRect(iconCX - 0.7, iconCY - 1.3, 1.3, 3.8, 0.2, 0.2, 'F');
-          pdf.roundedRect(iconCX + 1.6, iconCY - 2.3, 1.3, 4.8, 0.2, 0.2, 'F');
-        } else if (c.icon === 'pin') {
-          pdf.circle(iconCX, iconCY - 0.8, 2, 'F');
-          pdf.triangle(
-            iconCX - 1.3,
-            iconCY + 0.5,
-            iconCX + 1.3,
-            iconCY + 0.5,
-            iconCX,
-            iconCY + 3,
-            'F'
-          );
-          pdf.setFillColor(255, 255, 255);
-          pdf.circle(iconCX, iconCY - 0.8, 0.7, 'F');
+      // Summary Overview Table
+      pdf.setTextColor(...BRAND.ink);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(10);
+      pdf.text(
+        exportMode === 'custom'
+          ? 'Selected Dates Attendance & Route Summary'
+          : 'Monthly Attendance & Route Summary',
+        margin,
+        y
+      );
+      y += 3.5;
+
+      const sumCols = [
+        { label: 'DATE', w: 42 },
+        { label: 'STATUS', w: 32 },
+        { label: 'CHECK-IN', w: 28 },
+        { label: 'CHECK-OUT', w: 28 },
+        { label: 'PINGS', w: 22 },
+        { label: 'HOURS', w: contentW - (42 + 32 + 28 + 28 + 22) },
+      ];
+
+      const drawSummaryHeader = (topY) => {
+        pdf.setFillColor(...BRAND.primaryDark);
+        pdf.rect(margin, topY, contentW, 7.2, 'F');
+        pdf.setTextColor(...BRAND.white);
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(7.2);
+        let cx = margin;
+        sumCols.forEach((col) => {
+          pdf.text(col.label, cx + 3, topY + 4.9);
+          cx += col.w;
+        });
+        return topY + 7.2;
+      };
+
+      y = drawSummaryHeader(y);
+
+      pagesToRender.forEach((d, idx) => {
+        const rowH = 6.2;
+        if (y + rowH > pageH - 54) {
+          pdf.addPage();
+          drawLetterhead(periodLabel);
+          y = 38;
+          y = drawSummaryHeader(y);
         }
 
-        pdf.setTextColor(255, 255, 255);
+        if (idx % 2 === 1) {
+          pdf.setFillColor(...BRAND.surface);
+          pdf.rect(margin, y, contentW, rowH, 'F');
+        }
+
+        pdf.setDrawColor(...BRAND.border);
+        pdf.setLineWidth(0.15);
+        pdf.line(margin, y + rowH, margin + contentW, y + rowH);
+
+        const st = statusInfo(d.summary?.status);
+        let cx = margin;
+
         pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(30);
-        pdf.text(String(c.value), x + 24, y + 18);
+        pdf.setFontSize(7.4);
+        pdf.setTextColor(...BRAND.ink);
+        pdf.text(fmtDateShort(d.date), cx + 3, y + 4.3);
+        cx += sumCols[0].w;
 
-        pdf.setFontSize(6.5);
-        pdf.text(c.label, x + 6, y + 30);
+        pdf.setTextColor(...st.color);
+        pdf.text(st.label, cx + 3, y + 4.3);
+        cx += sumCols[1].w;
 
-        const subText = c.sub;
-        const subW = subText.length * 1.3 + 6;
-        pdf.setFillColor(255, 255, 255);
-        pdf.roundedRect(x + 6, y + 33, subW, 6, 3, 3, 'F');
-        pdf.setTextColor(c.darkColor[0], c.darkColor[1], c.darkColor[2]);
         pdf.setFont('helvetica', 'normal');
-        pdf.setFontSize(5.5);
-        pdf.text(subText, x + 6 + subW / 2, y + 37, { align: 'center' });
+        pdf.setTextColor(...BRAND.inkSecondary);
+        pdf.text(d.summary?.checkInTime || '—', cx + 3, y + 4.3);
+        cx += sumCols[2].w;
 
-        pdf.setFillColor(
-          Math.min(255, c.color[0] + 60),
-          Math.min(255, c.color[1] + 60),
-          Math.min(255, c.color[2] + 60)
+        pdf.text(d.summary?.checkOutTime || '—', cx + 3, y + 4.3);
+        cx += sumCols[3].w;
+
+        pdf.text(String(d.summary?.totalPings ?? 0), cx + 3, y + 4.3);
+        cx += sumCols[4].w;
+
+        pdf.setFont('helvetica', 'bold');
+        pdf.setTextColor(...BRAND.ink);
+        pdf.text(
+          d.summary?.workingHours != null ? `${d.summary.workingHours}h` : '—',
+          cx + 3,
+          y + 4.3
         );
-        pdf.circle(x + cardW - 6, y + cardH - 6, 2, 'F');
+
+        y += rowH;
       });
 
-      const footerY = pageH - 30;
-
-      pdf.setDrawColor(DARK.border[0], DARK.border[1], DARK.border[2]);
-      pdf.setLineWidth(0.3);
-      pdf.line(20, footerY, pageW - 20, footerY);
-
-      pdf.setFillColor(DARK.accent[0], DARK.accent[1], DARK.accent[2]);
-      pdf.circle(pageW / 2 - 40, footerY + 10, 2, 'F');
-      pdf.circle(pageW / 2 + 40, footerY + 10, 2, 'F');
-
-      pdf.setTextColor(DARK.textDim[0], DARK.textDim[1], DARK.textDim[2]);
-      pdf.setFontSize(9);
-      pdf.setFont('helvetica', 'italic');
-      pdf.text(
-        'People  ·  Projects  ·  A Greener Tomorrow',
-        pageW / 2,
-        footerY + 10,
-        { align: 'center' }
-      );
-
-      pdf.setFontSize(7);
-      pdf.setFont('helvetica', 'normal');
-      pdf.setTextColor(DARK.textMuted[0], DARK.textMuted[1], DARK.textMuted[2]);
-      pdf.text('Vision Earth HRMS v1.0', pageW / 2, footerY + 17, {
-        align: 'center',
-      });
+      const stampBlockY = Math.min(Math.max(y + 6, pageH - 50), pageH - 48);
+      if (y + 42 > pageH - 14) {
+        pdf.addPage();
+        drawLetterhead(periodLabel);
+        drawOfficialStampBlock(38);
+      } else {
+        drawOfficialStampBlock(stampBlockY);
+      }
 
       // ═══════════════════════════════════════
-      // DAY PAGES
+      // DAILY TIMELINE LOG PAGES
       // ═══════════════════════════════════════
       for (let i = 0; i < pagesToRender.length; i++) {
         const { date, events, summary } = pagesToRender[i];
-        setProgress(`Rendering ${i + 1} / ${pagesToRender.length}...`);
+        setProgress(`Rendering day ${i + 1} of ${pagesToRender.length}...`);
 
         pdf.addPage();
-        paintDarkBg();
+        drawLetterhead(`${displayEmpName}  ·  ${fmtDateLong(date)}`);
 
-        pdf.setFillColor(DARK.accent[0], DARK.accent[1], DARK.accent[2]);
-        pdf.rect(0, 0, pageW, 4, 'F');
+        let cursorY = 37;
 
-        pdf.setFillColor(6, 78, 59);
-        pdf.rect(0, 4, pageW, 26, 'F');
+        pdf.setFillColor(...BRAND.primarySoft);
+        pdf.roundedRect(margin, cursorY, contentW, 13, 2.5, 2.5, 'F');
+        pdf.setDrawColor(...BRAND.primaryBorder);
+        pdf.setLineWidth(0.3);
+        pdf.roundedRect(margin, cursorY, contentW, 13, 2.5, 2.5, 'S');
 
-        pdf.setFillColor(DARK.accentDark[0], DARK.accentDark[1], DARK.accentDark[2]);
-        pdf.rect(0, 30, pageW, 1, 'F');
-
-        pdf.setTextColor(255, 255, 255);
+        pdf.setTextColor(...BRAND.primaryDark);
         pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(12);
-        pdf.text('VISION EARTH', 14, 14);
+        pdf.setFontSize(10.5);
+        pdf.text(fmtDateLong(date), margin + 4, cursorY + 5.5);
 
+        pdf.setTextColor(...BRAND.inkSecondary);
         pdf.setFont('helvetica', 'normal');
-        pdf.setFontSize(7);
-        pdf.setTextColor(167, 243, 208);
-        pdf.text('EMPLOYEE TIMELINE REPORT', 14, 20);
+        pdf.setFontSize(7.5);
+        pdf.text(
+          `Employee: ${displayEmpName} (${displayEmpCode})   ·   Total Logged Events: ${events.length}`,
+          margin + 4,
+          cursorY + 10.5
+        );
 
-        pdf.setTextColor(255, 255, 255);
-        pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(11);
-        pdf.text(employeeName || 'Employee', pageW - 14, 14, {
-          align: 'right',
-        });
+        cursorY += 16.5;
 
-        pdf.setFont('helvetica', 'normal');
-        pdf.setFontSize(8);
-        pdf.setTextColor(167, 243, 208);
-        pdf.text(fmtDateLong(date), pageW - 14, 20, {
-          align: 'right',
-        });
-
-        pdf.setFillColor(DARK.accent[0], DARK.accent[1], DARK.accent[2]);
-        pdf.roundedRect(pageW - 30, 4 + 22, 24, 6, 3, 3, 'F');
-        pdf.setTextColor(255, 255, 255);
-        pdf.setFontSize(6);
-        pdf.setFont('helvetica', 'bold');
-        pdf.text(`${i + 1} / ${pagesToRender.length}`, pageW - 18, 30.2, {
-          align: 'center',
-        });
-
-        let cursorY = 38;
-
-        const statusChip = statusInfo(summary?.status);
-
-        const chips = [
+        const stChip = statusInfo(summary?.status);
+        const dayCards = [
+          { label: 'STATUS', value: stChip.label, color: stChip.color },
+          { label: 'CHECK-IN', value: summary?.checkInTime || '—', color: BRAND.primary },
+          { label: 'CHECK-OUT', value: summary?.checkOutTime || '—', color: BRAND.red },
+          { label: 'PINGS', value: String(summary?.totalPings || 0), color: BRAND.purple },
           {
-            label: 'Status',
-            value: statusChip.label,
-            color: statusChip.color,
-          },
-          {
-            label: 'Check-In',
-            value: summary?.checkInTime || '—',
-            color: DARK.accent,
-          },
-          {
-            label: 'Check-Out',
-            value: summary?.checkOutTime || '—',
-            color: DARK.red,
-          },
-          {
-            label: 'Pings',
-            value: String(summary?.totalPings || 0),
-            color: DARK.purple,
-          },
-          {
-            label: 'Hours',
-            value:
-              summary?.workingHours != null
-                ? `${summary.workingHours}h`
-                : '—',
-            color: DARK.blue,
+            label: 'WORKING HOURS',
+            value: summary?.workingHours != null ? `${summary.workingHours}h` : '—',
+            color: BRAND.blue,
           },
         ];
 
-        const chipW = (pageW - 24 - (chips.length - 1) * 3) / chips.length;
-        const chipH = 18;
+        const dGap = 2.5;
+        const dW = (contentW - dGap * (dayCards.length - 1)) / dayCards.length;
+        const dH = 15.5;
 
-        chips.forEach((c, ci) => {
-          const x = 12 + ci * (chipW + 3);
+        dayCards.forEach((dc, idx) => {
+          const dx = margin + idx * (dW + dGap);
+          pdf.setFillColor(...BRAND.white);
+          pdf.roundedRect(dx, cursorY, dW, dH, 2, 2, 'F');
+          pdf.setDrawColor(...BRAND.border);
+          pdf.setLineWidth(0.25);
+          pdf.roundedRect(dx, cursorY, dW, dH, 2, 2, 'S');
 
-          pdf.setFillColor(DARK.cardBgAlt[0], DARK.cardBgAlt[1], DARK.cardBgAlt[2]);
-          pdf.roundedRect(x, cursorY, chipW, chipH, 2, 2, 'F');
+          pdf.setFillColor(...dc.color);
+          pdf.rect(dx, cursorY, 1.8, dH, 'F');
 
-          pdf.setFillColor(c.color[0], c.color[1], c.color[2]);
-          pdf.roundedRect(x, cursorY, 1.8, chipH, 1, 1, 'F');
-
-          pdf.setDrawColor(DARK.border[0], DARK.border[1], DARK.border[2]);
-          pdf.setLineWidth(0.15);
-          pdf.roundedRect(x, cursorY, chipW, chipH, 2, 2, 'S');
-
-          pdf.setTextColor(DARK.textMuted[0], DARK.textMuted[1], DARK.textMuted[2]);
+          pdf.setTextColor(...BRAND.inkMuted);
+          pdf.setFont('helvetica', 'bold');
           pdf.setFontSize(6);
-          pdf.setFont('helvetica', 'bold');
-          pdf.text(c.label.toUpperCase(), x + 5, cursorY + 6);
+          pdf.text(dc.label, dx + 4, cursorY + 5.2);
 
-          pdf.setTextColor(DARK.text[0], DARK.text[1], DARK.text[2]);
-          pdf.setFontSize(11);
+          pdf.setTextColor(...dc.color);
           pdf.setFont('helvetica', 'bold');
-          pdf.text(c.value, x + 5, cursorY + 14);
+          pdf.setFontSize(9.5);
+          pdf.text(dc.value, dx + 4, cursorY + 12);
         });
 
-        cursorY += chipH + 8;
+        cursorY += dH + 6;
 
-        pdf.setTextColor(DARK.text[0], DARK.text[1], DARK.text[2]);
-        pdf.setFontSize(11);
-        pdf.setFont('helvetica', 'bold');
-        pdf.text('Activity Log', 14, cursorY);
-
-        const countText = String(events.length);
-        const pillW = 4 + countText.length * 2.2;
-        pdf.setFillColor(DARK.accent[0], DARK.accent[1], DARK.accent[2]);
-        pdf.roundedRect(14 + 30, cursorY - 4, pillW, 6, 3, 3, 'F');
-        pdf.setTextColor(255, 255, 255);
-        pdf.setFontSize(7);
-        pdf.setFont('helvetica', 'bold');
-        pdf.text(countText, 14 + 30 + pillW / 2, cursorY + 0.2, {
-          align: 'center',
-        });
-
-        cursorY += 4;
-
-        // ── TABLE ──
-        const tableLeft = 12;
-        const tableRight = pageW - 12;
-        const tableWidth = tableRight - tableLeft;
-
-        // Column widths (mm)
         const colNum = 10;
-        const colTime = 20;
-        const colType = 22;
-        const colEventId = 30;
-        const colLoc = tableWidth - colNum - colTime - colType - colEventId;
+        const colTime = 22;
+        const colType = 25;
+        const colEventId = 29;
+        const colLoc = contentW - colNum - colTime - colType - colEventId;
 
         const colStarts = [
-          tableLeft,
-          tableLeft + colNum,
-          tableLeft + colNum + colTime,
-          tableLeft + colNum + colTime + colType,
-          tableLeft + colNum + colTime + colType + colLoc,
+          margin,
+          margin + colNum,
+          margin + colNum + colTime,
+          margin + colNum + colTime + colType,
+          margin + colNum + colTime + colType + colLoc,
         ];
 
-        // Header row
-        pdf.setFillColor(6, 78, 59);
-        pdf.rect(tableLeft, cursorY, tableWidth, 8, 'F');
-        pdf.setTextColor(167, 243, 208);
-        pdf.setFontSize(8);
-        pdf.setFont('helvetica', 'bold');
-        pdf.text('#', colStarts[0] + 3, cursorY + 5.4);
-        pdf.text('TIME', colStarts[1] + 2, cursorY + 5.4);
-        pdf.text('TYPE', colStarts[2] + 2, cursorY + 5.4);
-        pdf.text('LOCATION', colStarts[3] + 2, cursorY + 5.4);
-        pdf.text('EVENT ID', colStarts[4] + 2, cursorY + 5.4);
-        cursorY += 8;
+        const drawLogTableHeader = (topY) => {
+          pdf.setFillColor(...BRAND.primaryDark);
+          pdf.rect(margin, topY, contentW, 8, 'F');
+          pdf.setTextColor(...BRAND.white);
+          pdf.setFont('helvetica', 'bold');
+          pdf.setFontSize(7.5);
+          pdf.text('#', colStarts[0] + 3, topY + 5.3);
+          pdf.text('TIME (IST)', colStarts[1] + 2.5, topY + 5.3);
+          pdf.text('ACTIVITY', colStarts[2] + 2.5, topY + 5.3);
+          pdf.text('CAPTURED LOCATION ADDRESS', colStarts[3] + 2.5, topY + 5.3);
+          pdf.text('EVENT REF', colStarts[4] + 2.5, topY + 5.3);
+          return topY + 8;
+        };
 
-        const maxY = pageH - 20;
-        const minRowH = 9;
-        let shown = 0;
+        cursorY = drawLogTableHeader(cursorY);
+
+        if (events.length === 0) {
+          const emptyH = 14;
+          pdf.setFillColor(...BRAND.surface);
+          pdf.rect(margin, cursorY, contentW, emptyH, 'F');
+          pdf.setDrawColor(...BRAND.border);
+          pdf.rect(margin, cursorY, contentW, emptyH, 'S');
+          pdf.setTextColor(...BRAND.inkMuted);
+          pdf.setFont('helvetica', 'italic');
+          pdf.setFontSize(8.5);
+          pdf.text(
+            'No GPS check-in/out or ping events recorded on this date.',
+            margin + contentW / 2,
+            cursorY + 8.8,
+            { align: 'center' }
+          );
+          cursorY += emptyH;
+        }
 
         for (let j = 0; j < events.length; j++) {
           const e = events[j];
           const idx = j + 1;
           const time = fmtTimeOnly(new Date(e.time));
-          const type =
-            e.type === 'checkin'
-              ? 'Check-In'
-              : e.type === 'checkout'
-              ? 'Check-Out'
-              : 'Ping';
-          const fullAddress = e.location_name || '—';
+          const isCheckIn = e.type === 'checkin';
+          const isCheckOut = e.type === 'checkout';
+
+          const typeLabel = isCheckIn
+            ? 'Check-In'
+            : isCheckOut
+            ? 'Check-Out'
+            : 'Location Ping';
+
+          const badgeColor = isCheckIn
+            ? BRAND.primary
+            : isCheckOut
+            ? BRAND.red
+            : BRAND.purple;
+
+          const badgeBg = isCheckIn
+            ? BRAND.primarySoft
+            : isCheckOut
+            ? BRAND.redSoft
+            : BRAND.purpleSoft;
+
+          const fullAddress = e.location_name || 'Address not recorded';
           const eventId = `${String(date).replace(/-/g, '')}-${pad2(idx)}`;
 
-          // ── Word-wrap the address ──
-          pdf.setFont('helvetica', 'bold');
-          pdf.setFontSize(8);
-          const wrappedLines = pdf.splitTextToSize(
-            fullAddress,
-            colLoc - 4
-          );
-          const visibleLines = wrappedLines.slice(0, 4); // cap at 4 lines
-          const rowH = Math.max(minRowH, visibleLines.length * 4 + 4);
+          pdf.setFont('helvetica', 'normal');
+          pdf.setFontSize(7.8);
+          const wrappedLines = pdf.splitTextToSize(fullAddress, colLoc - 5);
+          const lineHeight = 3.8;
+          const rowH = Math.max(10, wrappedLines.length * lineHeight + 5);
 
-          if (cursorY + rowH > maxY) break;
-
-          // Alternate row bg
-          if (j % 2 === 0) {
-            pdf.setFillColor(DARK.cardBg[0], DARK.cardBg[1], DARK.cardBg[2]);
-            pdf.rect(tableLeft, cursorY, tableWidth, rowH, 'F');
+          if (cursorY + rowH > pageH - 18) {
+            pdf.addPage();
+            drawLetterhead(`${displayEmpName}  ·  ${fmtDateLong(date)} (Cont.)`);
+            cursorY = 37;
+            cursorY = drawLogTableHeader(cursorY);
           }
 
-          // Row bottom border
-          pdf.setDrawColor(DARK.border[0], DARK.border[1], DARK.border[2]);
-          pdf.setLineWidth(0.1);
-          pdf.line(tableLeft, cursorY + rowH, tableRight, cursorY + rowH);
+          if (j % 2 === 1) {
+            pdf.setFillColor(...BRAND.surface);
+            pdf.rect(margin, cursorY, contentW, rowH, 'F');
+          }
 
-          // Column dividers
+          pdf.setDrawColor(...BRAND.border);
+          pdf.setLineWidth(0.2);
+          pdf.line(margin, cursorY + rowH, margin + contentW, cursorY + rowH);
+          pdf.line(margin, cursorY, margin, cursorY + rowH);
+          pdf.line(margin + contentW, cursorY, margin + contentW, cursorY + rowH);
+
           for (let c = 1; c < colStarts.length; c++) {
             pdf.line(colStarts[c], cursorY, colStarts[c], cursorY + rowH);
           }
 
-          // Row content
-          const baselineY = cursorY + 5.9;
+          const baselineY = cursorY + 5.6;
 
-          // #
           pdf.setFont('helvetica', 'bold');
-          pdf.setFontSize(9);
-          pdf.setTextColor(255, 255, 255);
+          pdf.setFontSize(8);
+          pdf.setTextColor(...BRAND.inkSecondary);
           pdf.text(String(idx), colStarts[0] + 3, baselineY);
 
-          // Time
-          pdf.text(time, colStarts[1] + 2, baselineY);
-
-          // Type (colored)
-          const typeColor =
-            e.type === 'checkin'
-              ? DARK.accent
-              : e.type === 'checkout'
-              ? DARK.red
-              : DARK.purple;
-          pdf.setTextColor(typeColor[0], typeColor[1], typeColor[2]);
-          pdf.text(type, colStarts[2] + 2, baselineY);
-
-          // Location — wrapped, full text
-          pdf.setTextColor(255, 255, 255);
+          pdf.setFont('helvetica', 'bold');
           pdf.setFontSize(8);
-          visibleLines.forEach((line, li) => {
-            pdf.text(line, colStarts[3] + 2, baselineY + li * 4);
+          pdf.setTextColor(...BRAND.ink);
+          pdf.text(time, colStarts[1] + 2.5, baselineY);
+
+          pdf.setFillColor(...badgeBg);
+          pdf.roundedRect(colStarts[2] + 2, cursorY + 2.2, colType - 4, 5.2, 1.5, 1.5, 'F');
+          pdf.setFont('helvetica', 'bold');
+          pdf.setFontSize(6.8);
+          pdf.setTextColor(...badgeColor);
+          pdf.text(typeLabel, colStarts[2] + colType / 2, cursorY + 5.6, {
+            align: 'center',
           });
 
-          // Event ID (top-aligned with first line)
-          pdf.setTextColor(DARK.textDim[0], DARK.textDim[1], DARK.textDim[2]);
-          pdf.setFontSize(7.5);
-          pdf.text(eventId, colStarts[4] + 2, baselineY);
+          pdf.setFont('helvetica', 'normal');
+          pdf.setFontSize(7.8);
+          pdf.setTextColor(...BRAND.ink);
+          wrappedLines.forEach((line, li) => {
+            pdf.text(line, colStarts[3] + 2.5, baselineY + li * lineHeight);
+          });
+
+          pdf.setFont('helvetica', 'normal');
+          pdf.setFontSize(7.2);
+          pdf.setTextColor(...BRAND.inkMuted);
+          pdf.text(eventId, colStarts[4] + 2.5, baselineY);
 
           cursorY += rowH;
-          shown++;
         }
-
-        if (shown < events.length) {
-          pdf.setFontSize(7);
-          pdf.setFont('helvetica', 'italic');
-          pdf.setTextColor(DARK.textMuted[0], DARK.textMuted[1], DARK.textMuted[2]);
-          pdf.text(
-            `+ ${events.length - shown} more events — see app for full list`,
-            12,
-            pageH - 14
-          );
-        }
-
-        // Footer
-        pdf.setDrawColor(DARK.border[0], DARK.border[1], DARK.border[2]);
-        pdf.setLineWidth(0.3);
-        pdf.line(12, pageH - 10, pageW - 12, pageH - 10);
-
-        pdf.setFontSize(7);
-        pdf.setTextColor(DARK.textMuted[0], DARK.textMuted[1], DARK.textMuted[2]);
-        pdf.setFont('helvetica', 'normal');
-        pdf.text('Generated by Vision Earth HRMS', 12, pageH - 6);
-        pdf.text(
-          `Page ${i + 1} of ${pagesToRender.length}`,
-          pageW - 12,
-          pageH - 6,
-          { align: 'right' }
-        );
       }
 
-      const safeName = (employeeName || 'Employee')
+      const finalPageCount = pdf.internal.getNumberOfPages();
+      for (let p = 1; p <= finalPageCount; p++) {
+        pdf.setPage(p);
+        drawFooter(p, finalPageCount);
+      }
+
+      const safeName = displayEmpName
         .replace(/[^a-zA-Z0-9]/g, '_')
-        .slice(0, 30);
-      const fileName = `${safeName}-${getMonthName(exportMonth)}-${exportYear}-dark.pdf`;
+        .replace(/_+/g, '_')
+        .slice(0, 32);
+      const fileName = `Vision_Earthcare_Timeline_${safeName}_${fileSuffix}.pdf`;
 
       pdf.save(fileName);
 
@@ -909,8 +1305,8 @@ export const TimelinePDFExporter = ({ employeeId, employeeName }) => {
       <button
         type="button"
         onClick={() => setShowModal(true)}
-        title="Download monthly PDF"
-        aria-label="Download monthly PDF"
+        title="Download Timeline PDF"
+        aria-label="Download Timeline PDF"
         style={{
           width: '40px',
           height: '40px',
@@ -970,10 +1366,13 @@ export const TimelinePDFExporter = ({ employeeId, employeeName }) => {
               style={{
                 background: cardBg,
                 borderRadius: THEME.radiusXl,
-                padding: '24px',
-                maxWidth: '380px',
+                padding: '22px',
+                maxWidth: '410px',
                 width: '100%',
+                maxHeight: '90vh',
+                overflowY: 'auto',
                 boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+                fontFamily: THEME.font,
               }}
             >
               <h3
@@ -982,84 +1381,379 @@ export const TimelinePDFExporter = ({ employeeId, employeeName }) => {
                   fontWeight: 800,
                   color: textPrimary,
                   margin: 0,
-                  marginBottom: '6px',
+                  marginBottom: '4px',
                 }}
               >
-                📄 Download Monthly PDF
+                📄 Download Official Timeline PDF
               </h3>
 
               <div
                 style={{
                   fontSize: '11px',
                   color: textMuted,
-                  marginBottom: '18px',
-                  fontWeight: 500,
+                  marginBottom: '14px',
+                  fontWeight: 600,
                 }}
               >
-                {employeeName || 'Employee'} — pick month &amp; year
+                {employeeName || 'Employee'}
               </div>
 
+              {/* MODE SWITCHER: Full Month vs Custom Dates */}
               <div
                 style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
-                  gap: '8px',
+                  display: 'flex',
+                  gap: '4px',
+                  padding: '4px',
+                  background: dark ? 'rgba(255,255,255,0.04)' : '#F1F5F9',
+                  borderRadius: THEME.radiusPill,
+                  border: `1px solid ${border}`,
                   marginBottom: '14px',
                 }}
               >
-                <select
-                  value={exportMonth}
-                  onChange={(e) => setExportMonth(parseInt(e.target.value))}
-                  disabled={generating}
-                  style={{
-                    width: '100%',
-                    padding: '11px 12px',
-                    borderRadius: THEME.radiusMd,
-                    border: `1px solid ${border}`,
-                    background: cardBg,
-                    color: textPrimary,
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    fontFamily: THEME.font,
-                    cursor: generating ? 'not-allowed' : 'pointer',
-                    boxSizing: 'border-box',
-                  }}
-                >
-                  {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-                    <option key={m} value={m}>
-                      {getMonthName(m)}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  value={exportYear}
-                  onChange={(e) => setExportYear(parseInt(e.target.value))}
-                  disabled={generating}
-                  style={{
-                    width: '100%',
-                    padding: '11px 12px',
-                    borderRadius: THEME.radiusMd,
-                    border: `1px solid ${border}`,
-                    background: cardBg,
-                    color: textPrimary,
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    fontFamily: THEME.font,
-                    cursor: generating ? 'not-allowed' : 'pointer',
-                    boxSizing: 'border-box',
-                  }}
-                >
-                  {Array.from(
-                    { length: 5 },
-                    (_, i) => new Date().getFullYear() - i
-                  ).map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
+                {[
+                  { key: 'month', label: '📊 Full Month' },
+                  { key: 'custom', label: '📅 Custom Dates' },
+                ].map((m) => {
+                  const active = exportMode === m.key;
+                  return (
+                    <button
+                      key={m.key}
+                      type="button"
+                      disabled={generating}
+                      onClick={() => setExportMode(m.key)}
+                      style={{
+                        flex: 1,
+                        padding: '8px 10px',
+                        borderRadius: THEME.radiusPill,
+                        border: 'none',
+                        background: active
+                          ? dark
+                            ? '#1E293B'
+                            : '#FFFFFF'
+                          : 'transparent',
+                        color: active ? THEME.primary : textSecondary,
+                        fontWeight: active ? 800 : 600,
+                        fontSize: '12px',
+                        cursor: generating ? 'not-allowed' : 'pointer',
+                        boxShadow: active ? '0 2px 6px rgba(0,0,0,0.06)' : 'none',
+                        fontFamily: THEME.font,
+                      }}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
               </div>
+
+              {/* FULL MONTH SELECTOR */}
+              {exportMode === 'month' && (
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr',
+                    gap: '8px',
+                    marginBottom: '14px',
+                  }}
+                >
+                  <select
+                    value={exportMonth}
+                    onChange={(e) => setExportMonth(parseInt(e.target.value))}
+                    disabled={generating}
+                    style={{
+                      width: '100%',
+                      padding: '11px 12px',
+                      borderRadius: THEME.radiusMd,
+                      border: `1px solid ${border}`,
+                      background: cardBg,
+                      color: textPrimary,
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      fontFamily: THEME.font,
+                      cursor: generating ? 'not-allowed' : 'pointer',
+                      boxSizing: 'border-box',
+                    }}
+                  >
+                    {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+                      <option key={m} value={m}>
+                        {getMonthName(m)}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={exportYear}
+                    onChange={(e) => setExportYear(parseInt(e.target.value))}
+                    disabled={generating}
+                    style={{
+                      width: '100%',
+                      padding: '11px 12px',
+                      borderRadius: THEME.radiusMd,
+                      border: `1px solid ${border}`,
+                      background: cardBg,
+                      color: textPrimary,
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      fontFamily: THEME.font,
+                      cursor: generating ? 'not-allowed' : 'pointer',
+                      boxSizing: 'border-box',
+                    }}
+                  >
+                    {Array.from(
+                      { length: 5 },
+                      (_, i) => new Date().getFullYear() - i
+                    ).map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {/* CUSTOM DATES MINI CALENDAR */}
+              {exportMode === 'custom' && (
+                <div
+                  style={{
+                    border: `1px solid ${border}`,
+                    borderRadius: THEME.radiusLg,
+                    padding: '12px',
+                    marginBottom: '14px',
+                    background: dark ? '#0F172A' : '#F8FAFC',
+                  }}
+                >
+                  {/* Month Navigation */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      marginBottom: '10px',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        let m = calMonth - 1;
+                        let y = calYear;
+                        if (m < 1) {
+                          m = 12;
+                          y -= 1;
+                        }
+                        setCalMonth(m);
+                        setCalYear(y);
+                      }}
+                      style={{
+                        width: '28px',
+                        height: '28px',
+                        borderRadius: '50%',
+                        border: `1px solid ${border}`,
+                        background: cardBg,
+                        color: textPrimary,
+                        fontSize: '14px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      ‹
+                    </button>
+
+                    <div
+                      style={{
+                        fontSize: '13px',
+                        fontWeight: 800,
+                        color: textPrimary,
+                      }}
+                    >
+                      {getMonthName(calMonth)} {calYear}
+                      {loadingCal && (
+                        <span
+                          style={{
+                            fontSize: '10px',
+                            color: textMuted,
+                            marginLeft: '6px',
+                          }}
+                        >
+                          …
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        let m = calMonth + 1;
+                        let y = calYear;
+                        if (m > 12) {
+                          m = 1;
+                          y += 1;
+                        }
+                        setCalMonth(m);
+                        setCalYear(y);
+                      }}
+                      style={{
+                        width: '28px',
+                        height: '28px',
+                        borderRadius: '50%',
+                        border: `1px solid ${border}`,
+                        background: cardBg,
+                        color: textPrimary,
+                        fontSize: '14px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      ›
+                    </button>
+                  </div>
+
+                  {/* Weekday Headers */}
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(7, 1fr)',
+                      gap: '4px',
+                      marginBottom: '6px',
+                    }}
+                  >
+                    {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
+                      <div
+                        key={i}
+                        style={{
+                          textAlign: 'center',
+                          fontSize: '10px',
+                          fontWeight: 800,
+                          color: textMuted,
+                        }}
+                      >
+                        {d}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Calendar Cells with Green Activity Dots */}
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(7, 1fr)',
+                      gap: '4px',
+                    }}
+                  >
+                    {buildCalendarDays(calYear, calMonth).map((day, idx) => {
+                      if (day === null) {
+                        return <div key={idx} style={{ height: '34px' }} />;
+                      }
+                      const ds = dateStrFrom(calYear, calMonth, day);
+                      const hasData = activityDates.has(ds);
+                      const isSelected = selectedCustomDates.includes(ds);
+                      const isTodayCell = ds === todayIST;
+                      const isFuture = ds > todayIST;
+
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          disabled={isFuture || generating}
+                          onClick={() => toggleCustomDate(ds)}
+                          style={{
+                            height: '34px',
+                            borderRadius: '9px',
+                            border: isSelected
+                              ? `1.5px solid ${THEME.primary}`
+                              : isTodayCell
+                              ? `1.5px solid ${THEME.blue}`
+                              : `1px solid ${border}`,
+                            background: isSelected
+                              ? THEME.primary
+                              : cardBg,
+                            color: isFuture
+                              ? textMuted
+                              : isSelected
+                              ? '#FFFFFF'
+                              : textPrimary,
+                            fontSize: '11px',
+                            fontWeight: isSelected ? 800 : 600,
+                            cursor: isFuture ? 'not-allowed' : 'pointer',
+                            position: 'relative',
+                            fontFamily: THEME.font,
+                            padding: 0,
+                            opacity: isFuture ? 0.35 : 1,
+                          }}
+                        >
+                          {day}
+                          {hasData && (
+                            <div
+                              style={{
+                                position: 'absolute',
+                                bottom: 3,
+                                left: '50%',
+                                transform: 'translateX(-50%)',
+                                width: 4,
+                                height: 4,
+                                borderRadius: '50%',
+                                background: isSelected
+                                  ? '#FFFFFF'
+                                  : THEME.primary,
+                              }}
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Quick Selection Controls & Selected Count */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginTop: '10px',
+                      paddingTop: '8px',
+                      borderTop: `1px solid ${border}`,
+                      fontSize: '11px',
+                    }}
+                  >
+                    <span style={{ fontWeight: 800, color: THEME.primary }}>
+                      {selectedCustomDates.length} day
+                      {selectedCustomDates.length === 1 ? '' : 's'} selected
+                    </span>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={selectAllActiveInMonth}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: THEME.blue,
+                          fontWeight: 700,
+                          fontSize: '11px',
+                          cursor: 'pointer',
+                          padding: 0,
+                          fontFamily: THEME.font,
+                        }}
+                      >
+                        Select Active
+                      </button>
+                      {selectedCustomDates.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCustomDates([])}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            color: THEME.red,
+                            fontWeight: 700,
+                            fontSize: '11px',
+                            cursor: 'pointer',
+                            padding: 0,
+                            fontFamily: THEME.font,
+                          }}
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {generating && (
                 <div
@@ -1104,19 +1798,30 @@ export const TimelinePDFExporter = ({ employeeId, employeeName }) => {
                 <button
                   type="button"
                   onClick={generatePDF}
-                  disabled={generating}
+                  disabled={
+                    generating ||
+                    (exportMode === 'custom' && selectedCustomDates.length === 0)
+                  }
                   style={{
                     flex: 1,
                     padding: '12px',
                     borderRadius: THEME.radiusMd,
                     border: 'none',
-                    background: generating
-                      ? '#94A3B8'
-                      : `linear-gradient(135deg, ${THEME.blue}, #2563EB)`,
+                    background:
+                      generating ||
+                      (exportMode === 'custom' &&
+                        selectedCustomDates.length === 0)
+                        ? '#94A3B8'
+                        : `linear-gradient(135deg, ${THEME.blue}, #2563EB)`,
                     color: '#FFFFFF',
                     fontWeight: 800,
                     fontSize: '13px',
-                    cursor: generating ? 'not-allowed' : 'pointer',
+                    cursor:
+                      generating ||
+                      (exportMode === 'custom' &&
+                        selectedCustomDates.length === 0)
+                        ? 'not-allowed'
+                        : 'pointer',
                     boxShadow: generating
                       ? 'none'
                       : '0 4px 14px rgba(59,130,246,0.35)',
@@ -1124,7 +1829,11 @@ export const TimelinePDFExporter = ({ employeeId, employeeName }) => {
                     letterSpacing: '0.3px',
                   }}
                 >
-                  {generating ? 'Generating…' : 'Download PDF'}
+                  {generating
+                    ? 'Generating…'
+                    : exportMode === 'custom' && selectedCustomDates.length > 0
+                    ? `Download (${selectedCustomDates.length}d)`
+                    : 'Download PDF'}
                 </button>
               </div>
             </div>
