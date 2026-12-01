@@ -3,8 +3,8 @@
   <head>
     <meta charset="UTF-8" />
 
-    <!-- Favicon — Vision Earth logo -->
-    <link rel="icon" type="image/png" href="/vision-earth-logo.png" />
+    <!-- Favicon — Square Padded Vision Earth Logo -->
+    <link rel="icon" type="image/png" href="/pwa-192x192.png" />
 
     <meta
       name="viewport"
@@ -12,10 +12,10 @@
     />
 
     <!-- Primary Meta -->
-    <title>Vision Earth HRMS</title>
+    <title>Vision Earthcare HRMS</title>
     <meta
       name="description"
-      content="Smart Attendance for a Better Tomorrow — Vision Earth HRMS"
+      content="Smart Attendance for a Better Tomorrow — Vision Earthcare HRMS"
     />
 
     <!-- Theme Color (Android Chrome) — Vision Earth green -->
@@ -33,13 +33,13 @@
     <meta name="msapplication-TileColor" content="#10B981" />
     <meta name="msapplication-tap-highlight" content="no" />
 
-    <!-- PWA Icons — Vision Earth logo -->
-    <link rel="apple-touch-icon" href="/vision-earth-logo.png" />
-    <link rel="apple-touch-icon" sizes="152x152" href="/vision-earth-logo.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/vision-earth-logo.png" />
-    <link rel="apple-touch-icon" sizes="167x167" href="/vision-earth-logo.png" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/vision-earth-logo.png" />
-    <link rel="icon" type="image/png" sizes="512x512" href="/vision-earth-logo.png" />
+    <!-- PWA Icons — Square Padded Vision Earth Logo (Matches In-App Card) -->
+    <link rel="apple-touch-icon" href="/pwa-192x192.png" />
+    <link rel="apple-touch-icon" sizes="152x152" href="/pwa-192x192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/pwa-192x192.png" />
+    <link rel="apple-touch-icon" sizes="167x167" href="/pwa-192x192.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/pwa-512x512.png" />
 
     <!-- Manifest -->
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -154,7 +154,7 @@
 
     <!-- PWA Install Banner -->
     <div id="pwa-install-banner" class="pwa-install-banner">
-      <img src="/vision-earth-logo.png" alt="Vision Earth HRMS" />
+      <img src="/vision-earth-logo.png" alt="Vision Earthcare HRMS" />
       <div class="pwa-text">
         <div class="pwa-title">Install VE HRMS</div>
         <div class="pwa-sub">Add to home screen for quick access</div>
@@ -171,14 +171,15 @@
       const installBtn = document.getElementById('pwa-install-btn');
       const closeBtn = document.getElementById('pwa-close-btn');
 
-      // Check if user has dismissed the banner before
-      const bannerDismissed = localStorage.getItem('pwa_banner_dismissed');
+      // Check if user has dismissed the banner before (expires after 7 days)
+      const dismissedAt = Number(localStorage.getItem('pwa_banner_dismissed') || 0);
+      const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+      const bannerDismissed = dismissedAt && Date.now() - dismissedAt < sevenDaysMs;
 
       window.addEventListener('beforeinstallprompt', (e) => {
         e.preventDefault();
         deferredPrompt = e;
 
-        // Only show if user hasn't dismissed recently
         if (!bannerDismissed) {
           banner.classList.add('show');
         }
@@ -198,13 +199,12 @@
 
       closeBtn?.addEventListener('click', () => {
         banner.classList.remove('show');
-        // Remember dismissal for 7 days
         localStorage.setItem('pwa_banner_dismissed', Date.now().toString());
       });
 
       window.addEventListener('appinstalled', () => {
         banner.classList.remove('show');
-        console.log('🎉 Vision Earth HRMS installed successfully!');
+        console.log('🎉 Vision Earthcare HRMS installed successfully!');
       });
     </script>
   </body>
