@@ -16,6 +16,7 @@ export default defineConfig({
         'favicon.svg',
       ],
       manifest: {
+        id: '/',
         name: 'Vision Earthcare HRMS',
         short_name: 'VE HRMS',
         description: 'Smart Attendance for a Better Tomorrow',
@@ -24,23 +25,23 @@ export default defineConfig({
         display: 'standalone',
         orientation: 'portrait',
         scope: '/',
-        start_url: '/?source=pwa',
+        start_url: '/',
         categories: ['business', 'productivity'],
         icons: [
           {
-            src: '/pwa-192x192.png?v=3',
+            src: '/pwa-192x192.png',
             sizes: '192x192',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: '/pwa-512x512.png?v=3',
+            src: '/pwa-512x512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: '/pwa-512x512.png?v=3',
+            src: '/pwa-512x512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',
@@ -49,6 +50,8 @@ export default defineConfig({
       },
       workbox: {
         cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
         runtimeCaching: [
           {
