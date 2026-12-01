@@ -11,17 +11,15 @@ export default defineConfig({
       injectRegister: 'auto',
       includeAssets: [
         'vision-earth-logo.png',
-        'pwa-192x192.png',
-        'pwa-512x512.png',
-        'favicon.svg',
+        'icon-base.png',
+        'favicon.ico',
       ],
       manifest: {
-        id: '/',
-        name: 'Vision Earthcare HRMS',
+        name: 'Vision Earth HRMS',
         short_name: 'VE HRMS',
         description: 'Smart Attendance for a Better Tomorrow',
         theme_color: '#10B981',
-        background_color: '#FFFFFF',
+        background_color: '#F8FAFC',
         display: 'standalone',
         orientation: 'portrait',
         scope: '/',
@@ -29,19 +27,19 @@ export default defineConfig({
         categories: ['business', 'productivity'],
         icons: [
           {
-            src: '/pwa-192x192.png',
+            src: '/vision-earth-logo.png',
             sizes: '192x192',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: '/pwa-512x512.png',
+            src: '/vision-earth-logo.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: '/pwa-512x512.png',
+            src: '/vision-earth-logo.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',
@@ -49,12 +47,10 @@ export default defineConfig({
         ],
       },
       workbox: {
-        cleanupOutdatedCaches: true,
-        clientsClaim: true,
-        skipWaiting: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
         runtimeCaching: [
           {
+            // ✅ FIXED: Correct Supabase URL
             urlPattern: /^https:\/\/oablorvlulbsdftexdmg\.supabase\.co\/.*/i,
             handler: 'NetworkFirst',
             options: {
