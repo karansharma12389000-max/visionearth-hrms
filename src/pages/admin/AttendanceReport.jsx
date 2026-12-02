@@ -3,9 +3,10 @@
 // Vision Earth HRMS — Premium Admin Attendance Report
 // Company-wide monthly attendance, filterable by department/employee.
 //
-// ✅ Holiday pattern badge on Report tab (striped H when worked).
+// ✅ Holiday pattern badge on Report & Leave tabs (striped H when worked).
 // ✅ Weekly Off pattern badge (striped WO when worked).
-// ✅ Report / Working Hours tabs — same calendar layout.
+// ✅ Report / Working Hours / Leave tabs — same calendar layout.
+// ✅ Leave tab: shows only Leaves (L), Holiday/Sunday (WO) work (+1 comp-off), Carry Forward & Remaining Leave Balance.
 // ✅ FULLSCREEN: Click ⛶ / double-click header / Esc to exit.
 // ✅ IST-anchored initial month/year
 // ✅ Division-by-zero guard on Avg hours
@@ -235,6 +236,31 @@ const SearchableDropdown = ({
 };
 
 // ============================================
+// LEAVE & HOLIDAY WORK HELPERS
+// ============================================
+const MONTHLY_LEAVE_ACCRUAL = 2.5;
+
+const isWorkedRow = (att) => {
+  if (!att) return false;
+  const st = att.status;
+  if (['P', 'Present', 'D', 'Delayed', 'B', 'Beyond Delay'].includes(st)) {
+    return true;
+  }
+  const h = parseFloat(att.working_hours);
+  return !isNaN(h) && h > 0;
+};
+
+const isSundayDateStr = (dateStr) => {
+  if (!dateStr) return false;
+  try {
+    const d = new Date(`${dateStr}T12:00:00+05:30`);
+    return !isNaN(d.getTime()) && d.getDay() === 0;
+  } catch {
+    return false;
+  }
+};
+
+// ============================================
 // MAIN COMPONENT
 // ============================================
 export const AdminAttendanceReport = () => {
@@ -267,11 +293,11 @@ export const AdminAttendanceReport = () => {
   const [employees, setEmployees] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [companies, setCompanies] = useState([]);
-  
+
   // Store type in map
   const [holidaysMap, setHolidaysMap] = useState({});
 
-  const [activeTab, setActiveTab] = useState('report');
+  const [activeTab, setActiveTab] = useState('report'); // 'report' | 'hours' | 'leave'
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Date picker ref
@@ -389,20 +415,14 @@ export const AdminAttendanceReport = () => {
     try {
       setLoading(true);
 
-      let startDate;
-      let endDate;
+      const mm = String(month).padStart(2, '0');
+      const lastDay = new Date(year, month, 0).getDate();
+      const dd = String(lastDay).padStart(2, '0');
+      const monthStartStr = `${year}-${mm}-01`;
+      const monthEndStr = `${year}-${mm}-${dd}`;
 
-      // ➕ If a specific date is selected, use ONLY that date
-      if (filterDate) {
-        startDate = filterDate;
-        endDate = filterDate;
-      } else {
-        const mm = String(month).padStart(2, '0');
-        const lastDay = new Date(year, month, 0).getDate();
-        const dd = String(lastDay).padStart(2, '0');
-        startDate = `${year}-${mm}-01`;
-        endDate = `${year}-${mm}-${dd}`;
-      }
+      const startDate = filterDate || monthStartStr;
+      const endDate = filterDate || monthEndStr;
 
       let empQuery = supabase
         .from('employees')
@@ -414,37 +434,75 @@ export const AdminAttendanceReport = () => {
       if (selectedCompany !== 'all') {
         empQuery = empQuery.eq('company', selectedCompany);
       }
-
-      const { data: empData, error: empError } = await empQuery;
-      if (empError) throw empError;
-
-      const { data: attData, error: attError } = await supabase
-        .from('attendance')
-        .select('*')
-        .gte('attendance_date', startDate)
-        .lte('attendance_date', endDate);
-
-      if (attError) throw attError;
+      if (selectedEmployee !== 'all') {
+        empQuery = empQuery.eq('id', selectedEmployee);
+      }
 
       const monthStartUTC = new Date(`${startDate}T00:00:00+05:30`).toISOString();
       const monthEndUTC = new Date(`${endDate}T23:59:59.999+05:30`).toISOString();
 
-      const { data: forgottenData, error: forgottenError } = await supabase
-        .from('check_in_out')
-        .select('id, employee_id, check_in_time, check_out_time, forgotten_checkout')
-        .eq('forgotten_checkout', true)
-        .gte('check_in_time', monthStartUTC)
-        .lte('check_in_time', monthEndUTC);
+      // Run queries in parallel — keeps Report/Hours fast while fetching YTD leave/comp-off metrics
+      const [empRes, attRes, forgottenRes, ytdLeaveRes, holRes] = await Promise.all([
+        empQuery,
+        supabase
+          .from('attendance')
+          .select('*')
+          .gte('attendance_date', startDate)
+          .lte('attendance_date', endDate),
+        supabase
+          .from('check_in_out')
+          .select('id, employee_id, check_in_time, check_out_time, forgotten_checkout')
+          .eq('forgotten_checkout', true)
+          .gte('check_in_time', monthStartUTC)
+          .lte('check_in_time', monthEndUTC),
+        // Lightweight YTD query for Carry-Forward & Holiday/Sunday Comp-Off calculation
+        supabase
+          .from('attendance')
+          .select('employee_id, attendance_date, status, working_hours')
+          .gte('attendance_date', `${year}-01-01`)
+          .lte('attendance_date', monthEndStr)
+          .limit(10000),
+        supabase
+          .from('holidays')
+          .select('holiday_date, name, type')
+          .gte('holiday_date', `${year}-01-01`)
+          .lte('holiday_date', `${year}-12-31`),
+      ]);
 
-      if (forgottenError) {
-        console.warn('Forgotten column missing:', forgottenError.message);
+      if (empRes.error) throw empRes.error;
+      if (attRes.error) throw attRes.error;
+
+      if (forgottenRes.error) {
+        console.warn('Forgotten column missing:', forgottenRes.error.message);
       }
 
-      let report = (empData || []).map((emp) => {
+      const empData = empRes.data || [];
+      const attData = attRes.data || [];
+      const forgottenData = forgottenRes.data || [];
+      const ytdRows = ytdLeaveRes.data || attData;
+
+      const holLookup = {};
+      (holRes.data || []).forEach((h) => {
+        holLookup[h.holiday_date] = { name: h.name, type: h.type || 'Holiday' };
+      });
+      setHolidaysMap(holLookup);
+
+      const isHolidayOrWeeklyOff = (dateStr) => {
+        if (!dateStr) return false;
+        if (holLookup[dateStr]) return true;
+        return isSundayDateStr(dateStr);
+      };
+
+      const priorMonthsCount = Math.max(0, month - 1);
+      const priorAccrued = priorMonthsCount * MONTHLY_LEAVE_ACCRUAL;
+
+      const report = empData.map((emp) => {
         const empAttendance =
-          attData?.filter((a) => a.employee_id === emp.id) || [];
+          attData.filter((a) => a.employee_id === emp.id) || [];
         const empForgotten =
-          (forgottenData || []).filter((f) => f.employee_id === emp.id);
+          forgottenData.filter((f) => f.employee_id === emp.id);
+        const empYtd =
+          ytdRows.filter((a) => a.employee_id === emp.id) || [];
 
         const present = empAttendance.filter(
           (a) => a.status === 'P' || a.status === 'Present'
@@ -497,6 +555,48 @@ export const AdminAttendanceReport = () => {
 
         const totalHours = Object.values(dayHours).reduce((s, h) => s + h, 0);
 
+        // ============================================
+        // LEAVE & COMP-OFF BALANCE CALCULATION
+        // - Base accrual: 2.5 days/month
+        // - Carry forward: unused balance from Jan..(month - 1)
+        // - Comp-off (+1): working on Holiday or Weekly Off (Sunday/WO)
+        // - Deduction (-1): each Leave ('L' / 'Leave') taken
+        // ============================================
+        const priorAtt = empYtd.filter(
+          (a) => a.attendance_date && a.attendance_date < monthStartStr
+        );
+        const currentMonthAtt = empYtd.filter(
+          (a) =>
+            a.attendance_date &&
+            a.attendance_date >= monthStartStr &&
+            a.attendance_date <= monthEndStr
+        );
+
+        const priorLeaveTaken = priorAtt.filter(
+          (a) => a.status === 'L' || a.status === 'Leave'
+        ).length;
+        const priorHolidayWorkEarned = priorAtt.filter(
+          (a) =>
+            isHolidayOrWeeklyOff(a.attendance_date) && isWorkedRow(a)
+        ).length;
+
+        const carryForwardLeave =
+          priorAccrued + priorHolidayWorkEarned - priorLeaveTaken;
+
+        const monthLeaveTaken = currentMonthAtt.filter(
+          (a) => a.status === 'L' || a.status === 'Leave'
+        ).length;
+        const monthHolidayWorkEarned = currentMonthAtt.filter(
+          (a) =>
+            isHolidayOrWeeklyOff(a.attendance_date) && isWorkedRow(a)
+        ).length;
+
+        const remainingLeaveBalance =
+          carryForwardLeave +
+          MONTHLY_LEAVE_ACCRUAL +
+          monthHolidayWorkEarned -
+          monthLeaveTaken;
+
         return {
           ...emp,
           present,
@@ -511,12 +611,12 @@ export const AdminAttendanceReport = () => {
           days,
           dayHours,
           totalHours,
+          carryForwardLeave,
+          monthLeaveTaken,
+          monthHolidayWorkEarned,
+          remainingLeaveBalance,
         };
       });
-
-      if (selectedEmployee !== 'all') {
-        report = report.filter((emp) => emp.id === selectedEmployee);
-      }
 
       setReportData(report);
     } catch (error) {
@@ -536,28 +636,6 @@ export const AdminAttendanceReport = () => {
     fetchReportData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [month, year, filterDate, selectedEmployee, selectedDepartment, selectedCompany]);
-
-  // ============================================
-  // FETCH HOLIDAYS
-  // ============================================
-  useEffect(() => {
-    const load = async () => {
-      // Fetch type column
-      const { data } = await supabase
-        .from('holidays')
-        .select('holiday_date, name, type')
-        .gte('holiday_date', `${year}-01-01`)
-        .lte('holiday_date', `${year}-12-31`);
-
-      const map = {};
-      (data || []).forEach((h) => {
-        // Save type to map
-        map[h.holiday_date] = { name: h.name, type: h.type || 'Holiday' };
-      });
-      setHolidaysMap(map);
-    };
-    load();
-  }, [year]);
 
   // ============================================
   // FULLSCREEN: Esc to exit + body scroll lock
@@ -689,7 +767,6 @@ export const AdminAttendanceReport = () => {
         const isWeeklyOff = holidayData.type === 'Weekly Off';
         const holidayName = holidayData.name;
 
-        // Determine base colors based on type
         const baseColor = isWeeklyOff ? '#F59E0B' : '#8B5CF6';
         const baseBg = isWeeklyOff ? '#F59E0B18' : '#8B5CF618';
         const label = isWeeklyOff ? 'WO' : 'H';
@@ -769,6 +846,98 @@ export const AdminAttendanceReport = () => {
   };
 
   // ============================================
+  // LEAVE TAB CELL (Shows ONLY Leaves 'L' + Holiday/Sunday WO & +1 Worked Badges)
+  // ============================================
+  const getLeaveCell = (status, hours, day) => {
+    const dateStr = day
+      ? `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+      : null;
+    const holidayData = dateStr ? holidaysMap[dateStr] : null;
+    const isSunday = dateStr ? isSundayDateStr(dateStr) : false;
+
+    const worked =
+      ['P', 'Present', 'D', 'Delayed', 'B', 'Beyond Delay'].includes(status) ||
+      (!isNaN(parseFloat(hours)) && parseFloat(hours) > 0);
+
+    // 1. Holiday or Weekly Off (including Sundays)
+    if (holidayData || isSunday) {
+      const isWeeklyOff = holidayData ? holidayData.type === 'Weekly Off' : true;
+      const holidayName = holidayData ? holidayData.name : 'Sunday (Weekly Off)';
+      const baseColor = isWeeklyOff ? '#F59E0B' : '#8B5CF6';
+      const baseBg = isWeeklyOff ? '#F59E0B18' : '#8B5CF618';
+      const label = isWeeklyOff ? 'WO' : 'H';
+
+      const background = worked
+        ? `repeating-linear-gradient(
+            45deg,
+            #10B98155 0px,
+            #10B98155 3px,
+            transparent 3px,
+            transparent 6px
+          ), ${baseBg}`
+        : baseBg;
+
+      return (
+        <span
+          title={
+            worked
+              ? `${holidayName} — Worked (+1 Leave Added)`
+              : `${holidayName} — ${isWeeklyOff ? 'Weekly Off' : 'Holiday'}`
+          }
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            width: '26px',
+            height: '26px',
+            borderRadius: '7px',
+            background,
+            color: worked ? '#059669' : baseColor,
+            fontWeight: 800,
+            fontSize: isWeeklyOff ? '9px' : '10px',
+            border: worked
+              ? '1px solid #10B98180'
+              : `1px solid ${baseColor}30`,
+          }}
+        >
+          {label}
+        </span>
+      );
+    }
+
+    // 2. Leave taken ('L' or 'Leave')
+    if (status === 'L' || status === 'Leave') {
+      return (
+        <span
+          title="Leave Taken (-1 from Balance)"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            width: '26px',
+            height: '26px',
+            borderRadius: '7px',
+            background: '#3B82F618',
+            color: '#3B82F6',
+            fontWeight: 800,
+            fontSize: '10px',
+            border: '1px solid #3B82F630',
+          }}
+        >
+          L
+        </span>
+      );
+    }
+
+    // 3. Regular working / non-leave days -> dot
+    return (
+      <span style={{ color: dark ? '#475569' : '#CBD5E1', fontSize: '13px' }}>
+        •
+      </span>
+    );
+  };
+
+  // ============================================
   // WORKING HOURS TAB CELL
   // ============================================
   const getHoursCell = (hours, day) => {
@@ -780,8 +949,7 @@ export const AdminAttendanceReport = () => {
     if (holidayData) {
       const isWeeklyOff = holidayData.type === 'Weekly Off';
       const holidayName = holidayData.name;
-      
-      // Base styling for the holiday type (H or WO)
+
       const baseColor = isWeeklyOff ? '#F59E0B' : '#8B5CF6';
       const baseBg = isWeeklyOff ? '#F59E0B18' : '#8B5CF618';
       const label = isWeeklyOff ? 'WO' : 'H';
@@ -810,9 +978,7 @@ export const AdminAttendanceReport = () => {
         );
       }
 
-      // ✅ UPDATED: If worked on Weekly Off, use Black text. If Holiday, keep Purple.
       const workedColor = isWeeklyOff ? '#000000' : baseColor;
-      // Slightly stronger background for WO so black text is readable
       const workedBg = isWeeklyOff ? '#F59E0B30' : baseBg;
       const workedBorder = isWeeklyOff ? '#F59E0B60' : `${baseColor}80`;
 
@@ -910,6 +1076,32 @@ export const AdminAttendanceReport = () => {
   // ============================================
   // TABLE CARD
   // ============================================
+  const tableColumns =
+    activeTab === 'report'
+      ? [
+          { label: 'Total', color: textSecondary, min: '40px' },
+          { label: 'P', color: '#10B981', min: '28px' },
+          { label: 'A', color: '#EF4444', min: '28px' },
+          { label: 'F', color: '#F97316', min: '30px' },
+          { label: 'D', color: '#F59E0B', min: '28px' },
+          { label: 'B', color: '#DC2626', min: '28px' },
+          { label: 'L', color: '#3B82F6', min: '28px' },
+        ]
+      : activeTab === 'hours'
+      ? [
+          { label: 'Hours', color: THEME.primary, min: '50px' },
+          { label: 'P', color: '#10B981', min: '28px' },
+          { label: 'A', color: '#EF4444', min: '28px' },
+          { label: 'Avg', color: '#F59E0B', min: '40px' },
+        ]
+      : [
+          { label: 'CF', color: '#8B5CF6', min: '38px', title: 'Carry Forward from previous months' },
+          { label: '+Acc', color: '#64748B', min: '38px', title: 'Monthly Accrued (+2.5)' },
+          { label: '+H/WO', color: '#10B981', min: '44px', title: 'Worked on Holiday or Sunday/WO (+1 each)' },
+          { label: 'L', color: '#3B82F6', min: '32px', title: 'Leaves Taken this month' },
+          { label: 'Rem', color: THEME.primary, min: '44px', title: 'Remaining Leave Balance' },
+        ];
+
   const tableCard = (
     <div
       style={{
@@ -945,7 +1137,11 @@ export const AdminAttendanceReport = () => {
             letterSpacing: '0.3px',
           }}
         >
-          {isFullscreen ? '📊 FULL VIEW' : '📊 Monthly Table'}
+          {isFullscreen
+            ? '📊 FULL VIEW'
+            : activeTab === 'leave'
+            ? '📅 Monthly Leave & Comp-Off Table'
+            : '📊 Monthly Table'}
         </div>
         <button
           type="button"
@@ -987,7 +1183,7 @@ export const AdminAttendanceReport = () => {
             width: '100%',
             borderCollapse: 'collapse',
             fontSize: '12px',
-            minWidth: isFullscreen ? '1100px' : '720px',
+            minWidth: isFullscreen ? '1100px' : '740px',
           }}
         >
           <thead>
@@ -1018,25 +1214,10 @@ export const AdminAttendanceReport = () => {
                 👤 Employee
               </th>
 
-              {(activeTab === 'report'
-                ? [
-                    { label: 'Total', color: textSecondary, min: '40px' },
-                    { label: 'P', color: '#10B981', min: '28px' },
-                    { label: 'A', color: '#EF4444', min: '28px' },
-                    { label: 'F', color: '#F97316', min: '30px' },
-                    { label: 'D', color: '#F59E0B', min: '28px' },
-                    { label: 'B', color: '#DC2626', min: '28px' },
-                    { label: 'L', color: '#3B82F6', min: '28px' },
-                  ]
-                : [
-                    { label: 'Hours', color: THEME.primary, min: '50px' },
-                    { label: 'P', color: '#10B981', min: '28px' },
-                    { label: 'A', color: '#EF4444', min: '28px' },
-                    { label: 'Avg', color: '#F59E0B', min: '40px' },
-                  ]
-              ).map((h, i) => (
+              {tableColumns.map((h, i) => (
                 <th
                   key={i}
+                  title={h.title || h.label}
                   style={{
                     padding: '12px 6px',
                     textAlign: 'center',
@@ -1085,7 +1266,7 @@ export const AdminAttendanceReport = () => {
             {reportData.length === 0 ? (
               <tr>
                 <td
-                  colSpan={(activeTab === 'report' ? 8 : 5) + daysInMonth}
+                  colSpan={1 + tableColumns.length + daysInMonth}
                   style={{ padding: '40px', textAlign: 'center', color: textSecondary }}
                 >
                   <div style={{ fontSize: '40px', marginBottom: '8px' }}>📊</div>
@@ -1093,117 +1274,193 @@ export const AdminAttendanceReport = () => {
                 </td>
               </tr>
             ) : (
-              reportData.map((emp, idx) => (
-                <tr
-                  key={emp.id || idx}
-                  style={{
-                    borderBottom:
-                      idx < reportData.length - 1 ? `1px solid ${border}` : 'none',
-                    background:
-                      idx % 2 === 0
-                        ? dark
-                          ? 'rgba(255,255,255,0.02)'
-                          : '#FAFAFA'
-                        : 'transparent',
-                  }}
-                >
-                  <td
+              reportData.map((emp, idx) => {
+                const remColor =
+                  emp.remainingLeaveBalance > 0
+                    ? '#10B981'
+                    : emp.remainingLeaveBalance === 0
+                    ? '#F59E0B'
+                    : '#EF4444';
+
+                return (
+                  <tr
+                    key={emp.id || idx}
                     style={{
-                      padding: '10px 10px',
-                      position: 'sticky',
-                      left: 0,
+                      borderBottom:
+                        idx < reportData.length - 1 ? `1px solid ${border}` : 'none',
                       background:
                         idx % 2 === 0
                           ? dark
-                            ? '#1E293B'
+                            ? 'rgba(255,255,255,0.02)'
                             : '#FAFAFA'
-                          : cardBg,
-                      minWidth: '120px',
-                      zIndex: 1,
-                      borderRight: `1px solid ${border}`,
+                          : 'transparent',
                     }}
                   >
-                    <div style={{ fontWeight: 800, color: textPrimary, fontSize: '12px' }}>
-                      {emp.name}
-                    </div>
-                    <div style={{ fontSize: '9px', color: textMuted, fontWeight: 500 }}>
-                      {emp.employee_id}
-                    </div>
-                    {emp.company && (
-                      <div
-                        style={{
-                          fontSize: '8px',
-                          color: THEME.purple,
-                          fontWeight: 800,
-                          marginTop: '2px',
-                          letterSpacing: '0.2px',
-                        }}
-                      >
-                        {emp.company}
-                      </div>
-                    )}
-                  </td>
-
-                  {activeTab === 'report' ? (
-                    <>
-                      <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: textPrimary, fontSize: '12px' }}>
-                        {emp.total}
-                      </td>
-                      <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#10B981', fontSize: '12px' }}>
-                        {emp.present}
-                      </td>
-                      <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#EF4444', fontSize: '12px' }}>
-                        {emp.absent}
-                      </td>
-                      <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#F97316', fontSize: '12px' }}>
-                        {emp.forgotten || 0}
-                        {emp.forgottenPending > 0 && (
-                          <div style={{ fontSize: '7px', color: '#DC2626', fontWeight: 800, marginTop: '2px' }}>
-                            {emp.forgottenPending}pd
-                          </div>
-                        )}
-                      </td>
-                      <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#F59E0B', fontSize: '12px' }}>
-                        {emp.delayed}
-                      </td>
-                      <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#DC2626', fontSize: '12px' }}>
-                        {emp.beyondDelay}
-                      </td>
-                      <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#3B82F6', fontSize: '12px' }}>
-                        {emp.leave}
-                      </td>
-                    </>
-                  ) : (
-                    <>
-                      <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: THEME.primary, fontSize: '12px' }}>
-                        {emp.totalHours > 0 ? `${emp.totalHours.toFixed(1)}h` : '—'}
-                      </td>
-                      <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#10B981', fontSize: '12px' }}>
-                        {emp.present}
-                      </td>
-                      <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#EF4444', fontSize: '12px' }}>
-                        {emp.absent}
-                      </td>
-                      <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#F59E0B', fontSize: '12px' }}>
-                        {emp.present > 0 && emp.totalHours > 0
-                          ? `${(emp.totalHours / emp.present).toFixed(1)}h`
-                          : '—'}
-                      </td>
-                    </>
-                  )}
-
-                  {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => (
                     <td
-                      key={day}
-                      style={{ padding: '6px 2px', textAlign: 'center', fontSize: '11px' }}
+                      style={{
+                        padding: '10px 10px',
+                        position: 'sticky',
+                        left: 0,
+                        background:
+                          idx % 2 === 0
+                            ? dark
+                              ? '#1E293B'
+                              : '#FAFAFA'
+                            : cardBg,
+                        minWidth: '120px',
+                        zIndex: 1,
+                        borderRight: `1px solid ${border}`,
+                      }}
                     >
-                      {activeTab === 'report'
-                        ? getStatusBadge(emp.days?.[day], day)
-                        : getHoursCell(emp.dayHours?.[day], day)}
+                      <div style={{ fontWeight: 800, color: textPrimary, fontSize: '12px' }}>
+                        {emp.name}
+                      </div>
+                      <div style={{ fontSize: '9px', color: textMuted, fontWeight: 500 }}>
+                        {emp.employee_id}
+                      </div>
+                      {emp.company && (
+                        <div
+                          style={{
+                            fontSize: '8px',
+                            color: THEME.purple,
+                            fontWeight: 800,
+                            marginTop: '2px',
+                            letterSpacing: '0.2px',
+                          }}
+                        >
+                          {emp.company}
+                        </div>
+                      )}
                     </td>
-                  ))}
-                </tr>
-              ))
+
+                    {activeTab === 'report' ? (
+                      <>
+                        <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: textPrimary, fontSize: '12px' }}>
+                          {emp.total}
+                        </td>
+                        <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#10B981', fontSize: '12px' }}>
+                          {emp.present}
+                        </td>
+                        <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#EF4444', fontSize: '12px' }}>
+                          {emp.absent}
+                        </td>
+                        <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#F97316', fontSize: '12px' }}>
+                          {emp.forgotten || 0}
+                          {emp.forgottenPending > 0 && (
+                            <div style={{ fontSize: '7px', color: '#DC2626', fontWeight: 800, marginTop: '2px' }}>
+                              {emp.forgottenPending}pd
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#F59E0B', fontSize: '12px' }}>
+                          {emp.delayed}
+                        </td>
+                        <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#DC2626', fontSize: '12px' }}>
+                          {emp.beyondDelay}
+                        </td>
+                        <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#3B82F6', fontSize: '12px' }}>
+                          {emp.leave}
+                        </td>
+                      </>
+                    ) : activeTab === 'hours' ? (
+                      <>
+                        <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: THEME.primary, fontSize: '12px' }}>
+                          {emp.totalHours > 0 ? `${emp.totalHours.toFixed(1)}h` : '—'}
+                        </td>
+                        <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#10B981', fontSize: '12px' }}>
+                          {emp.present}
+                        </td>
+                        <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#EF4444', fontSize: '12px' }}>
+                          {emp.absent}
+                        </td>
+                        <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#F59E0B', fontSize: '12px' }}>
+                          {emp.present > 0 && emp.totalHours > 0
+                            ? `${(emp.totalHours / emp.present).toFixed(1)}h`
+                            : '—'}
+                        </td>
+                      </>
+                    ) : (
+                      <>
+                        <td
+                          title="Carry Forward from prior months"
+                          style={{
+                            padding: '10px 6px',
+                            textAlign: 'center',
+                            fontWeight: 800,
+                            color: emp.carryForwardLeave < 0 ? '#EF4444' : '#8B5CF6',
+                            fontSize: '11px',
+                          }}
+                        >
+                          {emp.carryForwardLeave.toFixed(1)}
+                        </td>
+                        <td
+                          title="Monthly Accrued (+2.5)"
+                          style={{
+                            padding: '10px 6px',
+                            textAlign: 'center',
+                            fontWeight: 700,
+                            color: textSecondary,
+                            fontSize: '11px',
+                          }}
+                        >
+                          +{MONTHLY_LEAVE_ACCRUAL.toFixed(1)}
+                        </td>
+                        <td
+                          title="Extra Leave Earned by Working on Holiday / Sunday (WO)"
+                          style={{
+                            padding: '10px 6px',
+                            textAlign: 'center',
+                            fontWeight: 800,
+                            color: emp.monthHolidayWorkEarned > 0 ? '#10B981' : textMuted,
+                            fontSize: '11px',
+                          }}
+                        >
+                          {emp.monthHolidayWorkEarned > 0
+                            ? `+${emp.monthHolidayWorkEarned}`
+                            : '0'}
+                        </td>
+                        <td
+                          title="Leaves Taken this month"
+                          style={{
+                            padding: '10px 6px',
+                            textAlign: 'center',
+                            fontWeight: 800,
+                            color: emp.monthLeaveTaken > 0 ? '#3B82F6' : textMuted,
+                            fontSize: '12px',
+                          }}
+                        >
+                          {emp.monthLeaveTaken}
+                        </td>
+                        <td
+                          title="Remaining Leave Balance"
+                          style={{
+                            padding: '10px 6px',
+                            textAlign: 'center',
+                            fontWeight: 900,
+                            color: remColor,
+                            fontSize: '12px',
+                          }}
+                        >
+                          {emp.remainingLeaveBalance.toFixed(1)}
+                        </td>
+                      </>
+                    )}
+
+                    {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => (
+                      <td
+                        key={day}
+                        style={{ padding: '6px 2px', textAlign: 'center', fontSize: '11px' }}
+                      >
+                        {activeTab === 'report'
+                          ? getStatusBadge(emp.days?.[day], day)
+                          : activeTab === 'hours'
+                          ? getHoursCell(emp.dayHours?.[day], day)
+                          : getLeaveCell(emp.days?.[day], emp.dayHours?.[day], day)}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>
@@ -1299,7 +1556,7 @@ export const AdminAttendanceReport = () => {
             </span>
           </div>
         </>
-      ) : (
+      ) : activeTab === 'hours' ? (
         <>
           {[
             { color: '#10B981', label: '≥ 8h — Full day' },
@@ -1308,7 +1565,7 @@ export const AdminAttendanceReport = () => {
             { color: '#8B5CF6', label: 'H — Holiday (no work)' },
             { color: '#F59E0B', label: 'WO — Weekly Off (no work)' },
             { color: '#8B5CF680', label: 'Purple number — Worked on holiday' },
-            { color: '#000000', label: 'Black number — Worked on weekly off' }, 
+            { color: '#000000', label: 'Black number — Worked on weekly off' },
           ].map((item, i) => (
             <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
               <span
@@ -1325,6 +1582,53 @@ export const AdminAttendanceReport = () => {
               </span>
             </div>
           ))}
+        </>
+      ) : (
+        <>
+          {[
+            { color: '#3B82F6', label: 'L - Leave Taken (-1)' },
+            { color: '#8B5CF6', label: 'H - Holiday' },
+            { color: '#F59E0B', label: 'WO - Weekly Off / Sunday' },
+          ].map((item, i) => (
+            <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span
+                style={{
+                  display: 'inline-block',
+                  width: '12px',
+                  height: '12px',
+                  borderRadius: '4px',
+                  background: item.color,
+                }}
+              />
+              <span style={{ fontSize: '10px', fontWeight: 700, color: textSecondary }}>
+                {item.label}
+              </span>
+            </div>
+          ))}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span
+              style={{
+                display: 'inline-block',
+                width: '12px',
+                height: '12px',
+                borderRadius: '4px',
+                background: `repeating-linear-gradient(
+                  45deg,
+                  #10B98155 0px,
+                  #10B98155 3px,
+                  transparent 3px,
+                  transparent 6px
+                ), #F59E0B18`,
+                border: '1px solid #10B98180',
+              }}
+            />
+            <span style={{ fontSize: '10px', fontWeight: 700, color: textSecondary }}>
+              H / WO (striped) — Worked (+1 Leave Added)
+            </span>
+          </div>
+          <div style={{ width: '100%', textAlign: 'center', fontSize: '10px', color: textMuted, fontWeight: 600 }}>
+            Balance = Carry Forward (CF) + 2.5 Monthly + Holiday/Sunday Worked (+1) − Leaves Taken (L)
+          </div>
         </>
       )}
     </div>
@@ -1511,7 +1815,7 @@ export const AdminAttendanceReport = () => {
           </select>
         </div>
 
-        {/* ➕ Click-anywhere date picker */}
+        {/* Click-anywhere date picker */}
         <div
           onClick={handleDateBlockClick}
           style={{
@@ -1570,7 +1874,6 @@ export const AdminAttendanceReport = () => {
             <span style={{ fontSize: '16px', flexShrink: 0 }}>📅</span>
           )}
 
-          {/* Hidden native input — receives showPicker() call */}
           <input
             ref={dateInputRef}
             type="date"
@@ -1592,7 +1895,7 @@ export const AdminAttendanceReport = () => {
           />
         </div>
 
-        {/* ➕ Searchable Company */}
+        {/* Searchable Company */}
         {companies.length > 0 && (
           <div style={{ marginBottom: '8px' }}>
             <SearchableDropdown
@@ -1614,7 +1917,7 @@ export const AdminAttendanceReport = () => {
           </div>
         )}
 
-        {/* ➕ Searchable Department + Employee */}
+        {/* Searchable Department + Employee */}
         <div
           style={{
             display: 'grid',
@@ -1655,7 +1958,7 @@ export const AdminAttendanceReport = () => {
         </div>
       </div>
 
-      {/* TAB SWITCHER */}
+      {/* TAB SWITCHER — Report | Working Hours | Leave */}
       <div style={{ padding: '0 16px 12px' }}>
         <div
           style={{
@@ -1670,6 +1973,7 @@ export const AdminAttendanceReport = () => {
           {[
             { key: 'report', label: '📋 Report' },
             { key: 'hours', label: '⏱️ Working Hours' },
+            { key: 'leave', label: '📅 Leave' },
           ].map((t) => {
             const active = activeTab === t.key;
             return (
@@ -1685,11 +1989,12 @@ export const AdminAttendanceReport = () => {
                   background: active ? (dark ? '#1E293B' : '#FFFFFF') : 'transparent',
                   color: active ? THEME.primary : textSecondary,
                   fontWeight: active ? 800 : 600,
-                  fontSize: '12px',
+                  fontSize: '11px',
                   cursor: 'pointer',
                   transition: 'all 0.2s ease',
                   boxShadow: active ? '0 2px 6px rgba(0,0,0,0.06)' : 'none',
                   fontFamily: THEME.font,
+                  whiteSpace: 'nowrap',
                 }}
               >
                 {t.label}
@@ -1789,7 +2094,11 @@ export const AdminAttendanceReport = () => {
           >
             <div style={{ fontSize: '13px', fontWeight: 800, color: textPrimary }}>
               📊 {getMonthName(month)} {year} ·{' '}
-              {activeTab === 'report' ? 'Report' : 'Working Hours'}
+              {activeTab === 'report'
+                ? 'Report'
+                : activeTab === 'hours'
+                ? 'Working Hours'
+                : 'Leave & Balance'}
             </div>
             <button
               type="button"

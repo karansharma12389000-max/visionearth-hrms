@@ -3,6 +3,9 @@
 // Vision Earth HRMS — Admin Attendance Editor
 //
 // ✅ Filter by Month, Year, Employee (with search)
+// ✅ Loads all records from `attendance` table
+// ✅ + Add Attendance button (with Date picker, Status, Time pickers, Map pin, Projects & Timeline sync)
+// ✅ Edit any record inline + save to DB (with duplicate-date safeguard on new entries)
 // ✅ Native time pickers for Check-In & Check-Out (prevents format errors) + auto working hours
 // ✅ Interactive Map Picker (search approx location + drag/click pin) for Check-In & Check-Out
 // ✅ Full Work Completed / Projects editor (project1..project6 + details)
@@ -260,6 +263,10 @@ const MapLocationPickerModal = ({
     if (!isOpen) return;
     let cancelled = false;
 
+    setSearchQuery(initialAddress || '');
+    setAddressText(initialAddress || '');
+    setSearchResults([]);
+
     const init = async () => {
       try {
         const L = await ensureLeafletLoaded();
@@ -272,6 +279,8 @@ const MapLocationPickerModal = ({
         }
 
         const start = parseLatLng(initialGps) || { lat: 19.033, lng: 73.0297 };
+        setCoords(start);
+
         const map = L.map(mapContainerRef.current, {
           center: [start.lat, start.lng],
           zoom: parseLatLng(initialGps) ? 17 : 12,
@@ -697,7 +706,7 @@ export const AdminAttendanceEditor = () => {
       try {
         const { data, error } = await supabase
           .from('employees')
-          .select('id, name, employee_id, department, company')
+          .select('id, name, employee_id, department, company, reporting_location')
           .order('name');
         if (error) throw error;
         setEmployees(data || []);
@@ -779,6 +788,42 @@ export const AdminAttendanceEditor = () => {
   }, [employees, empSearch]);
 
   // ============================================
+  // OPEN ADD NEW ATTENDANCE MODAL
+  // ============================================
+  const openAdd = () => {
+    if (!selectedEmployee?.id) {
+      toast.error('Please select an employee first');
+      return;
+    }
+
+    const mm = String(month).padStart(2, '0');
+    const todayIST = new Date().toLocaleDateString('en-CA', {
+      timeZone: 'Asia/Kolkata',
+    });
+    const defaultDate = todayIST.startsWith(`${year}-${mm}-`)
+      ? todayIST
+      : `${year}-${mm}-01`;
+
+    setEditingRecord({
+      _isNew: true,
+      _cioId: null,
+      employee_id: selectedEmployee.id,
+      attendance_date: defaultDate,
+      status: 'P',
+      check_in_time: '09:30',
+      check_out_time: '18:30',
+      working_hours: 9,
+      check_in_location: '',
+      check_out_location: '',
+      check_in_gps: '',
+      check_out_gps: '',
+      reporting_location: selectedEmployee.reporting_location || 'Head Office',
+      remarks: '',
+      _projects: [{ name: '', details: '' }],
+    });
+  };
+
+  // ============================================
   // EDIT HANDLERS
   // ============================================
   const openEdit = async (record) => {
@@ -819,6 +864,7 @@ export const AdminAttendanceEditor = () => {
 
     setEditingRecord({
       ...record,
+      _isNew: false,
       _cioId: cioRow?.id || null,
       check_in_time: inTime,
       check_out_time: outTime,
@@ -884,10 +930,20 @@ export const AdminAttendanceEditor = () => {
   };
 
   // ============================================
-  // SAVE EDIT (Syncs `attendance` + `check_in_out` for Timeline)
+  // SAVE ADD OR EDIT (Syncs `attendance` + `check_in_out` for Timeline)
   // ============================================
   const handleSaveEdit = async () => {
     if (!editingRecord) return;
+
+    if (!editingRecord.attendance_date) {
+      toast.error('Please select an attendance date');
+      return;
+    }
+
+    if (!editingRecord.status) {
+      toast.error('Please select a status');
+      return;
+    }
 
     const cleanProjects = (editingRecord._projects || []).filter(
       (p) => (p.name || '').trim() || (p.details || '').trim()
@@ -914,7 +970,7 @@ export const AdminAttendanceEditor = () => {
         projectColumns[`project${i}_details`] = item?.details?.trim() || null;
       }
 
-      const updatePayload = {
+      const attendancePayload = {
         status: editingRecord.status || null,
         working_hours: Number.isFinite(parsedHours) ? parsedHours : null,
         check_in_time: dbCheckInTime,
@@ -929,12 +985,40 @@ export const AdminAttendanceEditor = () => {
         remarks: (editingRecord.remarks || '').trim() || null,
       };
 
-      const { error } = await supabase
-        .from('attendance')
-        .update(updatePayload)
-        .eq('id', editingRecord.id);
+      if (editingRecord._isNew) {
+        // Check if a record already exists for this employee & date to avoid duplicates
+        const { data: existingAtt, error: checkErr } = await supabase
+          .from('attendance')
+          .select('id')
+          .eq('employee_id', editingRecord.employee_id)
+          .eq('attendance_date', editingRecord.attendance_date)
+          .limit(1);
 
-      if (error) throw error;
+        if (checkErr) throw checkErr;
+
+        if (existingAtt && existingAtt.length > 0) {
+          toast.error(
+            `Attendance already exists for ${editingRecord.attendance_date}. Edit that record instead.`
+          );
+          setSaving(false);
+          return;
+        }
+
+        const { error: insertErr } = await supabase.from('attendance').insert({
+          employee_id: editingRecord.employee_id,
+          attendance_date: editingRecord.attendance_date,
+          ...attendancePayload,
+        });
+
+        if (insertErr) throw insertErr;
+      } else {
+        const { error: updateErr } = await supabase
+          .from('attendance')
+          .update(attendancePayload)
+          .eq('id', editingRecord.id);
+
+        if (updateErr) throw updateErr;
+      }
 
       // 2. Sync `check_in_out` so EmployeeTimeline & AttendanceHistory draw the route line
       const isoCheckIn = toISTTimestampISO(
@@ -993,12 +1077,16 @@ export const AdminAttendanceEditor = () => {
         }
       }
 
-      toast.success('Record & route timeline updated!');
+      toast.success(
+        editingRecord._isNew
+          ? 'Attendance & route timeline added!'
+          : 'Record & route timeline updated!'
+      );
       setEditingRecord(null);
       await fetchRecords();
     } catch (err) {
-      console.error('Update failed:', err);
-      toast.error(err.message || 'Failed to update record');
+      console.error('Save failed:', err);
+      toast.error(err.message || 'Failed to save record');
     } finally {
       setSaving(false);
     }
@@ -1181,7 +1269,7 @@ export const AdminAttendanceEditor = () => {
               zIndex: 1,
             }}
           >
-            Pick employee → edit time, map pin, work completed or delete
+            Pick employee → add, edit time, map pin, work completed or delete
           </div>
         </div>
       </div>
@@ -1405,6 +1493,7 @@ export const AdminAttendanceEditor = () => {
             justifyContent: 'space-between',
             alignItems: 'center',
             marginBottom: '10px',
+            gap: '8px',
           }}
         >
           <div
@@ -1419,22 +1508,44 @@ export const AdminAttendanceEditor = () => {
             📋 Records ({records.length})
           </div>
           {selectedEmployee && (
-            <button
-              onClick={fetchRecords}
-              disabled={loading}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: THEME.primary,
-                fontSize: '11px',
-                fontWeight: 800,
-                cursor: loading ? 'not-allowed' : 'pointer',
-                fontFamily: THEME.font,
-                opacity: loading ? 0.5 : 1,
-              }}
-            >
-              {loading ? '⏳ Loading…' : '🔄 Refresh'}
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={openAdd}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: THEME.radiusPill,
+                  border: 'none',
+                  background: `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                  color: '#FFFFFF',
+                  fontSize: '11px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  fontFamily: THEME.font,
+                  boxShadow: THEME.shadowGreen,
+                  letterSpacing: '0.2px',
+                }}
+              >
+                + Add Attendance
+              </button>
+              <button
+                type="button"
+                onClick={fetchRecords}
+                disabled={loading}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: THEME.primary,
+                  fontSize: '11px',
+                  fontWeight: 800,
+                  cursor: loading ? 'not-allowed' : 'pointer',
+                  fontFamily: THEME.font,
+                  opacity: loading ? 0.5 : 1,
+                }}
+              >
+                {loading ? '⏳' : '🔄'}
+              </button>
+            </div>
           )}
         </div>
 
@@ -1442,7 +1553,7 @@ export const AdminAttendanceEditor = () => {
           <EmptyCard
             icon="👆"
             title="Select an employee"
-            subtitle="Pick from the dropdown above to view attendance"
+            subtitle="Pick from the dropdown above to view or add attendance"
             cardBg={cardBg}
             border={border}
             textSecondary={textSecondary}
@@ -1465,7 +1576,7 @@ export const AdminAttendanceEditor = () => {
           <EmptyCard
             icon="📭"
             title="No records found"
-            subtitle={`No attendance for ${getMonthName(month)} ${year}`}
+            subtitle={`No attendance for ${getMonthName(month)} ${year} — tap "+ Add Attendance" above`}
             cardBg={cardBg}
             border={border}
             textSecondary={textSecondary}
@@ -1488,7 +1599,7 @@ export const AdminAttendanceEditor = () => {
         )}
       </div>
 
-      {/* EDIT MODAL */}
+      {/* ADD / EDIT MODAL */}
       {editingRecord && (
         <div
           style={{
@@ -1533,7 +1644,7 @@ export const AdminAttendanceEditor = () => {
                   margin: 0,
                 }}
               >
-                Edit Record
+                {editingRecord._isNew ? '➕ Add Attendance' : '✏️ Edit Record'}
               </h3>
               <button
                 type="button"
@@ -1564,14 +1675,37 @@ export const AdminAttendanceEditor = () => {
                 color: textSecondary,
                 display: 'flex',
                 justifyContent: 'space-between',
+                alignItems: 'center',
               }}
             >
-              <span>{selectedEmployee?.name}</span>
-              <span>{editingRecord.attendance_date}</span>
+              <span>
+                {selectedEmployee?.name} ({selectedEmployee?.employee_id})
+              </span>
+              {!editingRecord._isNew && (
+                <span>{editingRecord.attendance_date}</span>
+              )}
             </div>
 
+            {/* ATTENDANCE DATE (Editable when adding new record) */}
+            {editingRecord._isNew && (
+              <>
+                <FieldLabel text="Attendance Date *" textMuted={textMuted} />
+                <input
+                  type="date"
+                  value={editingRecord.attendance_date || ''}
+                  onChange={(e) =>
+                    updateEditField('attendance_date', e.target.value)
+                  }
+                  style={{
+                    ...inputStyle({ cardBg, textPrimary, border }),
+                    colorScheme: dark ? 'dark' : 'light',
+                  }}
+                />
+              </>
+            )}
+
             {/* STATUS */}
-            <FieldLabel text="Status" textMuted={textMuted} />
+            <FieldLabel text="Status *" textMuted={textMuted} />
             <select
               value={editingRecord.status || ''}
               onChange={(e) => updateEditField('status', e.target.value)}
@@ -1948,7 +2082,11 @@ export const AdminAttendanceEditor = () => {
                   letterSpacing: '0.3px',
                 }}
               >
-                {saving ? 'Saving…' : 'Save Changes'}
+                {saving
+                  ? 'Saving…'
+                  : editingRecord._isNew
+                  ? 'Add Attendance'
+                  : 'Save Changes'}
               </button>
             </div>
           </div>
