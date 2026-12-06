@@ -1,17 +1,14 @@
 // src/pages/employee/Report.jsx
 //
-// Vision Earth HRMS — Premium Attendance Report
-// Interactive pie chart — click a slice to see dates.
-// Forgot entries show "forgot on X, resolved on Y".
+// Vision Earth HRMS — Executive Attendance Report
 //
-// ✅ Holiday pattern badge:
-//    - Plain purple H          → holiday, employee did NOT work
-//    - H with colored stripes  → holiday AND employee has a status
-//    - Plain amber WO          → weekly off, employee did NOT work
-//    - WO with colored stripes → weekly off AND employee has a status
+// ✅ VEC Logo-Harmonized Botanical Ivory & Forest-Emerald Hero Header
+// ✅ Harmonized Dark Slate/Navy theme (#0F172A / #1E293B)
+// ✅ Interactive pie chart — click a slice to see dates
+// ✅ Forgot entries show "forgot on X, resolved on Y"
+// ✅ Holiday & Weekly Off pattern badges (plain & striped-on-worked) preserved untouched
 
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -34,7 +31,6 @@ import {
 } from 'recharts';
 
 export const Report = () => {
-  const navigate = useNavigate();
   const { theme, toggleDark } = useTheme();
   const { user } = useAuth();
   const dark = isDark(theme);
@@ -46,8 +42,7 @@ export const Report = () => {
   const [month, setMonth] = useState(new Date().getMonth() + 1);
   const [year, setYear] = useState(new Date().getFullYear());
   const [view, setView] = useState('table');
-  
-  // ✅ UPDATED: Store type in map
+
   const [holidaysMap, setHolidaysMap] = useState({});
 
   const [sliceModal, setSliceModal] = useState({
@@ -58,11 +53,9 @@ export const Report = () => {
     statusColor: '#000',
   });
 
-  const COLORS = ['#10B981', '#F59E0B', '#DC2626', '#EF4444', '#3B82F6', '#F97316'];
-
   const statusColors = {
-    P: '#10B981',
-    Present: '#10B981',
+    P: '#16A34A',
+    Present: '#16A34A',
     A: '#EF4444',
     Absent: '#EF4444',
     D: '#F59E0B',
@@ -106,7 +99,7 @@ export const Report = () => {
   };
 
   const ALL_STATUSES = [
-    { name: 'Present', key: 'present', color: '#10B981', code: 'P' },
+    { name: 'Present', key: 'present', color: '#16A34A', code: 'P' },
     { name: 'Delayed', key: 'delayed', color: '#F59E0B', code: 'D' },
     { name: 'Beyond Delay', key: 'beyondDelay', color: '#DC2626', code: 'B' },
     { name: 'Absent', key: 'absent', color: '#EF4444', code: 'A' },
@@ -114,10 +107,10 @@ export const Report = () => {
     { name: 'Forgot Out', key: 'forgotten', color: '#F97316', code: 'F' },
   ];
 
-  // 🎨 Color of the stripes when a holiday cell ALSO has a status
+  // Color of the stripes when a holiday cell ALSO has a status
   const holidayStripeColors = {
-    P: '#10B981',
-    Present: '#10B981',
+    P: '#16A34A',
+    Present: '#16A34A',
     D: '#F59E0B',
     Delayed: '#F59E0B',
     B: '#DC2626',
@@ -128,13 +121,19 @@ export const Report = () => {
     Forgotten: '#F97316',
   };
 
-  const pageBg = dark ? THEME.dark.bg : THEME.greenBg;
-  const cardBg = dark ? THEME.dark.card : THEME.cardBg;
-  const textPrimary = dark ? THEME.dark.text : THEME.text;
-  const textSecondary = dark ? THEME.dark.textSecondary : THEME.textSecondary;
-  const textMuted = dark ? THEME.dark.textMuted : THEME.textMuted;
-  const border = dark ? THEME.dark.border : THEME.border;
-  const cardShadow = dark ? THEME.shadowDarkSm : THEME.shadowSm;
+  // Harmonized Slate/Navy Dark Theme Colors
+  const pageBg = dark ? '#0F172A' : '#F3F6F5';
+  const cardBg = dark ? '#1E293B' : '#FFFFFF';
+  const surfaceBg = dark ? '#0F172A' : '#F8FAFC';
+  const pillTrackBg = dark ? '#1E293B' : '#E2E8F0';
+  const pillActiveBg = dark ? '#334155' : '#FFFFFF';
+  const textPrimary = dark ? '#F8FAFC' : '#0F172A';
+  const textSecondary = dark ? '#CBD5E1' : '#475569';
+  const textMuted = dark ? '#94A3B8' : '#64748B';
+  const border = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.07)';
+  const cardShadow = dark
+    ? '0 8px 24px rgba(2, 6, 23, 0.45)'
+    : '0 4px 20px rgba(15, 23, 42, 0.04)';
 
   const getISTDay = (isoString) => {
     if (!isoString) return null;
@@ -274,6 +273,7 @@ export const Report = () => {
 
   useEffect(() => {
     if (user?.id) fetchReportData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [month, year, user]);
 
   // ============================================
@@ -281,7 +281,6 @@ export const Report = () => {
   // ============================================
   useEffect(() => {
     const load = async () => {
-      // ✅ UPDATED: Fetch type column
       const { data } = await supabase
         .from('holidays')
         .select('holiday_date, name, type')
@@ -290,7 +289,6 @@ export const Report = () => {
 
       const map = {};
       (data || []).forEach((h) => {
-        // ✅ UPDATED: Save type to map
         map[h.holiday_date] = { name: h.name, type: h.type || 'Holiday' };
       });
       setHolidaysMap(map);
@@ -401,7 +399,6 @@ export const Report = () => {
   // BADGE HELPER (holiday + striped-on-worked)
   // ============================================
   const getStatusBadge = (status, day) => {
-    // ---- Holiday / Weekly Off Cell ----
     if (day) {
       const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
       const holidayData = holidaysMap[dateStr];
@@ -410,12 +407,10 @@ export const Report = () => {
         const isWeeklyOff = holidayData.type === 'Weekly Off';
         const holidayName = holidayData.name;
 
-        // Determine base colors based on type
         const baseColor = isWeeklyOff ? '#F59E0B' : '#8B5CF6';
         const baseBg = isWeeklyOff ? '#F59E0B18' : '#8B5CF618';
         const label = isWeeklyOff ? 'WO' : 'H';
 
-        // Determine stripe color from the status (if any)
         const stripeColor = status ? holidayStripeColors[status] || null : null;
         const hasPattern = !!stripeColor;
 
@@ -446,7 +441,7 @@ export const Report = () => {
               background,
               color: baseColor,
               fontWeight: 800,
-              fontSize: isWeeklyOff ? '9px' : '10px', // slightly smaller font for WO
+              fontSize: isWeeklyOff ? '9px' : '10px',
               border: hasPattern
                 ? `1px solid ${stripeColor}80`
                 : `1px solid ${baseColor}30`,
@@ -458,7 +453,6 @@ export const Report = () => {
       }
     }
 
-    // ---- Non-holiday cells (unchanged behavior) ----
     if (!status || status === '-') {
       return (
         <span style={{ color: dark ? '#475569' : '#CBD5E1', fontSize: '13px' }}>
@@ -528,6 +522,26 @@ export const Report = () => {
     ? getSliceDetails(sliceModal.statusKey, sliceModal.statusCode)
     : [];
 
+  const selectBoxStyle = {
+    flex: 1,
+    padding: '12px 38px 12px 14px',
+    borderRadius: '14px',
+    border: `1px solid ${border}`,
+    background: cardBg,
+    color: textPrimary,
+    fontSize: '13px',
+    fontWeight: 700,
+    outline: 'none',
+    fontFamily: THEME.font,
+    cursor: 'pointer',
+    appearance: 'none',
+    backgroundImage: `url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e")`,
+    backgroundRepeat: 'no-repeat',
+    backgroundPosition: 'right 12px center',
+    backgroundSize: '16px',
+    boxSizing: 'border-box',
+  };
+
   return (
     <div
       style={{
@@ -535,626 +549,720 @@ export const Report = () => {
         margin: '0 auto',
         minHeight: '100vh',
         backgroundColor: pageBg,
+        paddingBottom: '120px',
         fontFamily: THEME.font,
-        display: 'flex',
-        flexDirection: 'column',
       }}
     >
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-        {/* HEADER */}
-        <div style={{ padding: '16px 16px 8px' }}>
+      {/* ============================================
+          VEC LOGO-HARMONIZED BOTANICAL IVORY & FOREST HERO HEADER
+         ============================================ */}
+      <div style={{ padding: '14px 16px 14px' }}>
+        <div
+          style={{
+            background: dark
+              ? 'linear-gradient(145deg, #1E293B 0%, #143326 65%, #1A4231 100%)'
+              : 'linear-gradient(145deg, #FFFFFF 0%, #F4FBF6 55%, #E6F7EC 100%)',
+            borderRadius: '26px',
+            padding: '20px 20px 18px',
+            boxShadow: dark
+              ? '0 16px 36px rgba(2, 6, 23, 0.55)'
+              : '0 14px 32px rgba(22, 101, 52, 0.11)',
+            border: dark
+              ? '1px solid rgba(134, 239, 172, 0.22)'
+              : '1.5px solid #BBF7D0',
+            position: 'relative',
+            overflow: 'hidden',
+          }}
+        >
+          {/* Top Lime-to-Forest Signature Accent Bar */}
           <div
             style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: '4px',
+              background:
+                'linear-gradient(90deg, #65A30D 0%, #22C55E 50%, #15803D 100%)',
+              pointerEvents: 'none',
+            }}
+          />
+
+          {/* Subtle Leaf-Green Corner Glow */}
+          <div
+            style={{
+              position: 'absolute',
+              top: -55,
+              right: -45,
+              width: '175px',
+              height: '175px',
+              borderRadius: '50%',
               background: dark
-                ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)'
-                : 'linear-gradient(135deg, #FFFFFF 0%, #F0FDF4 100%)',
-              borderRadius: THEME.radius2xl,
-              padding: '22px 20px 20px',
-              boxShadow: dark ? THEME.shadowDark : THEME.shadowLg,
-              border: `1px solid ${dark ? 'rgba(255,255,255,0.05)' : '#E6F5EE'}`,
+                ? 'radial-gradient(circle, rgba(74, 222, 128, 0.14) 0%, transparent 70%)'
+                : 'radial-gradient(circle, rgba(34, 197, 94, 0.15) 0%, transparent 70%)',
+              pointerEvents: 'none',
+            }}
+          />
+
+          {/* Top Brand Row */}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '14px',
               position: 'relative',
-              overflow: 'hidden',
+              zIndex: 1,
             }}
           >
-            <div
-              style={{
-                position: 'absolute',
-                top: -60,
-                right: -60,
-                width: '160px',
-                height: '160px',
-                borderRadius: '50%',
-                background:
-                  'radial-gradient(circle, rgba(16,185,129,0.15) 0%, transparent 70%)',
-                pointerEvents: 'none',
-              }}
-            />
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div
+                style={{
+                  width: '48px',
+                  height: '48px',
+                  borderRadius: '15px',
+                  background: '#FFFFFF',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  boxShadow: dark
+                    ? '0 4px 14px rgba(0, 0, 0, 0.35)'
+                    : '0 6px 16px rgba(22, 101, 52, 0.12)',
+                  border: dark
+                    ? '1px solid rgba(134, 239, 172, 0.3)'
+                    : '1.5px solid #DCFCE7',
+                  overflow: 'hidden',
+                  flexShrink: 0,
+                }}
+              >
+                <img
+                  src="/vision-earth-logo.png"
+                  alt="Vision Earth"
+                  style={{ width: '90%', height: '90%', objectFit: 'contain' }}
+                />
+              </div>
+              <div>
+                <div
+                  style={{
+                    fontSize: '15px',
+                    fontWeight: 900,
+                    color: dark ? '#F8FAFC' : '#14532D',
+                    letterSpacing: '0.5px',
+                    lineHeight: 1.15,
+                  }}
+                >
+                  MONTHLY REPORT
+                </div>
+                <div
+                  style={{
+                    fontSize: '9.5px',
+                    fontWeight: 800,
+                    color: dark ? '#4ADE80' : '#16A34A',
+                    letterSpacing: '2.3px',
+                    marginTop: '3px',
+                  }}
+                >
+                  ATTENDANCE ANALYTICS
+                </div>
+              </div>
+            </div>
 
+            <button
+              type="button"
+              onClick={toggleDark}
+              aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+              style={{
+                width: '38px',
+                height: '38px',
+                borderRadius: '12px',
+                border: `1px solid ${
+                  dark ? 'rgba(148, 163, 184, 0.25)' : '#FDE68A'
+                }`,
+                background: dark
+                  ? 'rgba(255, 255, 255, 0.08)'
+                  : 'linear-gradient(135deg, #FEF9C3, #FEF08A)',
+                fontSize: '15px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {dark ? '☀️' : '🌙'}
+            </button>
+          </div>
+
+          {/* Bottom Subtitle & Selected Month Pill */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+              padding: '8px 12px',
+              background: dark
+                ? 'rgba(15, 23, 42, 0.45)'
+                : 'rgba(220, 252, 231, 0.65)',
+              borderRadius: '12px',
+              border: dark
+                ? '1px solid rgba(74, 222, 128, 0.18)'
+                : '1px solid #BBF7D0',
+              position: 'relative',
+              zIndex: 1,
+            }}
+          >
+            <span
+              style={{
+                fontSize: '11px',
+                color: dark ? '#BBF7D0' : '#14532D',
+                fontWeight: 600,
+              }}
+            >
+              📊 Summary & daily attendance matrix
+            </span>
+            <span
+              style={{
+                fontSize: '10px',
+                fontWeight: 800,
+                color: dark ? '#4ADE80' : '#15803D',
+                background: dark ? 'rgba(15, 23, 42, 0.55)' : '#FFFFFF',
+                padding: '3px 9px',
+                borderRadius: '999px',
+                border: dark
+                  ? '1px solid rgba(74, 222, 128, 0.25)'
+                  : '1px solid #BBF7D0',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {getMonthName(month).slice(0, 3)} {year}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* FILTERS */}
+      <div style={{ padding: '0 16px 14px' }}>
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <select
+            value={month}
+            onChange={(e) => setMonth(parseInt(e.target.value, 10))}
+            style={selectBoxStyle}
+          >
+            {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+              <option key={m} value={m} style={{ color: '#000', background: '#FFF' }}>
+                {getMonthName(m)}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={year}
+            onChange={(e) => setYear(parseInt(e.target.value, 10))}
+            style={selectBoxStyle}
+          >
+            {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i).map((y) => (
+              <option key={y} value={y} style={{ color: '#000', background: '#FFF' }}>
+                {y}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* CLEAN 3x2 STATS MATRIX */}
+      <div style={{ padding: '0 16px 16px' }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, 1fr)',
+            gap: '10px',
+          }}
+        >
+          {[
+            { value: stats.present, label: 'Present', color: '#16A34A' },
+            { value: stats.delayed, label: 'Delayed', color: '#F59E0B' },
+            { value: stats.beyondDelay, label: 'Beyond', color: '#DC2626' },
+            { value: stats.absent, label: 'Absent', color: '#EF4444' },
+            { value: stats.leave, label: 'Leave', color: '#3B82F6' },
+            { value: stats.forgotten, label: 'Forgot Out', color: '#F97316' },
+          ].map((stat, idx) => (
+            <div
+              key={idx}
+              style={{
+                background: cardBg,
+                borderRadius: '18px',
+                padding: '16px 12px 14px',
+                border: `1px solid ${border}`,
+                boxShadow: cardShadow,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'flex-start',
+              }}
+            >
+              <div
+                style={{
+                  width: '22px',
+                  height: '3.5px',
+                  borderRadius: '999px',
+                  background: stat.color,
+                  marginBottom: '10px',
+                }}
+              />
+
+              <div
+                style={{
+                  fontSize: '26px',
+                  fontWeight: 900,
+                  color: textPrimary,
+                  lineHeight: 1,
+                  marginBottom: '6px',
+                  letterSpacing: '-0.8px',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                {stat.value}
+              </div>
+
+              <div
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 800,
+                  color: stat.color,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.6px',
+                  lineHeight: 1,
+                }}
+              >
+                {stat.label}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* VIEW TOGGLE */}
+      <div style={{ padding: '0 16px 12px' }}>
+        <div
+          style={{
+            display: 'flex',
+            gap: '4px',
+            padding: '4px',
+            background: pillTrackBg,
+            borderRadius: THEME.radiusPill,
+            border: `1px solid ${border}`,
+          }}
+        >
+          {[
+            { key: 'table', label: 'Table View' },
+            { key: 'chart', label: 'Chart View' },
+          ].map((v) => {
+            const active = view === v.key;
+            return (
+              <button
+                key={v.key}
+                onClick={() => setView(v.key)}
+                style={{
+                  flex: 1,
+                  padding: '10px 6px',
+                  borderRadius: THEME.radiusPill,
+                  border: 'none',
+                  background: active ? pillActiveBg : 'transparent',
+                  color: active ? '#16A34A' : textSecondary,
+                  fontWeight: active ? 800 : 600,
+                  fontSize: '12px',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s ease',
+                  boxShadow: active ? '0 2px 6px rgba(0,0,0,0.12)' : 'none',
+                  fontFamily: THEME.font,
+                }}
+              >
+                {v.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* TABLE VIEW */}
+      {view === 'table' && (
+        <div style={{ padding: '0 16px 16px' }}>
+          <div
+            style={{
+              background: cardBg,
+              borderRadius: THEME.radiusLg,
+              border: `1px solid ${border}`,
+              overflow: 'hidden',
+              boxShadow: cardShadow,
+            }}
+          >
+            <div style={{ overflowX: 'auto', maxWidth: '100%' }}>
+              <table
+                style={{
+                  width: '100%',
+                  borderCollapse: 'collapse',
+                  fontSize: '12px',
+                  minWidth: '700px',
+                }}
+              >
+                <thead>
+                  <tr
+                    style={{
+                      background: surfaceBg,
+                      borderBottom: `1px solid ${border}`,
+                    }}
+                  >
+                    <th
+                      style={{
+                        padding: '12px 10px',
+                        textAlign: 'left',
+                        fontWeight: 800,
+                        color: textSecondary,
+                        fontSize: '10px',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.5px',
+                        position: 'sticky',
+                        left: 0,
+                        background: surfaceBg,
+                        minWidth: '110px',
+                        zIndex: 2,
+                        borderRight: `1px solid ${border}`,
+                      }}
+                    >
+                      Employee
+                    </th>
+                    {[
+                      { label: 'Total', color: textSecondary, min: '40px' },
+                      { label: 'P', color: '#16A34A', min: '28px' },
+                      { label: 'A', color: '#EF4444', min: '28px' },
+                      { label: 'F', color: '#F97316', min: '30px' },
+                      { label: 'D', color: '#F59E0B', min: '28px' },
+                      { label: 'B', color: '#DC2626', min: '28px' },
+                      { label: 'L', color: '#3B82F6', min: '28px' },
+                    ].map((h, i) => (
+                      <th
+                        key={i}
+                        style={{
+                          padding: '12px 6px',
+                          textAlign: 'center',
+                          fontWeight: 800,
+                          color: h.color,
+                          fontSize: '10px',
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.3px',
+                          minWidth: h.min,
+                        }}
+                      >
+                        {h.label}
+                      </th>
+                    ))}
+                    {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => (
+                      <th
+                        key={day}
+                        style={{
+                          padding: '12px 4px',
+                          textAlign: 'center',
+                          fontWeight: 700,
+                          color: textMuted,
+                          fontSize: '9px',
+                          minWidth: '28px',
+                          background: surfaceBg,
+                        }}
+                      >
+                        {day}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {reportData.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={8 + daysInMonth}
+                        style={{
+                          padding: '40px',
+                          textAlign: 'center',
+                          color: textSecondary,
+                        }}
+                      >
+                        <div style={{ fontSize: '40px', marginBottom: '8px' }}>📊</div>
+                        <p style={{ fontWeight: 700 }}>No data available</p>
+                      </td>
+                    </tr>
+                  ) : (
+                    reportData.map((emp, idx) => (
+                      <tr
+                        key={emp.id || idx}
+                        style={{
+                          borderBottom:
+                            idx < reportData.length - 1 ? `1px solid ${border}` : 'none',
+                          background:
+                            idx % 2 === 0
+                              ? dark
+                                ? 'rgba(255,255,255,0.02)'
+                                : '#FAFAFA'
+                              : 'transparent',
+                        }}
+                      >
+                        <td
+                          style={{
+                            padding: '10px 10px',
+                            position: 'sticky',
+                            left: 0,
+                            background:
+                              idx % 2 === 0
+                                ? dark
+                                  ? '#1E293B'
+                                  : '#FAFAFA'
+                                : cardBg,
+                            minWidth: '110px',
+                            zIndex: 1,
+                            borderRight: `1px solid ${border}`,
+                          }}
+                        >
+                          <div
+                            style={{
+                              fontWeight: 800,
+                              color: textPrimary,
+                              fontSize: '12px',
+                            }}
+                          >
+                            {emp.name}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: '10px',
+                              color: textMuted,
+                              fontWeight: 500,
+                            }}
+                          >
+                            {emp.employee_id}
+                          </div>
+                        </td>
+                        <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: textPrimary, fontSize: '12px' }}>
+                          {emp.total}
+                        </td>
+                        <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#16A34A', fontSize: '12px' }}>
+                          {emp.present}
+                        </td>
+                        <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#EF4444', fontSize: '12px' }}>
+                          {emp.absent}
+                        </td>
+                        <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#F97316', fontSize: '12px' }}>
+                          {emp.forgotten || 0}
+                          {emp.forgottenPending > 0 && (
+                            <div style={{ fontSize: '7px', color: '#DC2626', fontWeight: 800, marginTop: '2px' }}>
+                              {emp.forgottenPending} pd
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#F59E0B', fontSize: '12px' }}>
+                          {emp.delayed}
+                        </td>
+                        <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#DC2626', fontSize: '12px' }}>
+                          {emp.beyondDelay}
+                        </td>
+                        <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#3B82F6', fontSize: '12px' }}>
+                          {emp.leave}
+                        </td>
+                        {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => (
+                          <td
+                            key={day}
+                            style={{
+                              padding: '6px 2px',
+                              textAlign: 'center',
+                              fontSize: '11px',
+                            }}
+                          >
+                            {getStatusBadge(emp.days?.[day], day)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Legend */}
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '10px',
+              padding: '14px 16px',
+              marginTop: '12px',
+              background: cardBg,
+              borderRadius: THEME.radiusMd,
+              border: `1px solid ${border}`,
+              justifyContent: 'center',
+              boxShadow: cardShadow,
+            }}
+          >
+            {[
+              { color: '#16A34A', label: 'P - Present' },
+              { color: '#EF4444', label: 'A - Absent' },
+              { color: '#F97316', label: 'F - Forgot' },
+              { color: '#F59E0B', label: 'D - Delayed' },
+              { color: '#DC2626', label: 'B - Beyond' },
+              { color: '#3B82F6', label: 'L - Leave' },
+              { color: '#8B5CF6', label: 'H - Holiday' },
+              { color: '#F59E0B', label: 'WO - Weekly Off' },
+            ].map((item, i) => (
+              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span
+                  style={{
+                    display: 'inline-block',
+                    width: '12px',
+                    height: '12px',
+                    borderRadius: '4px',
+                    background: item.color,
+                  }}
+                />
+                <span style={{ fontSize: '10px', fontWeight: 700, color: textSecondary }}>
+                  {item.label}
+                </span>
+              </div>
+            ))}
+
+            {/* Striped H legend entry */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span
+                style={{
+                  display: 'inline-block',
+                  width: '12px',
+                  height: '12px',
+                  borderRadius: '4px',
+                  background: `repeating-linear-gradient(
+                    45deg,
+                    #16A34A55 0px,
+                    #16A34A55 3px,
+                    transparent 3px,
+                    transparent 6px
+                  ), #8B5CF618`,
+                  border: '1px solid #16A34A80',
+                }}
+              />
+              <span style={{ fontSize: '10px', fontWeight: 700, color: textSecondary }}>
+                H (striped) - Worked on holiday
+              </span>
+            </div>
+
+            {/* Striped WO legend entry */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span
+                style={{
+                  display: 'inline-block',
+                  width: '12px',
+                  height: '12px',
+                  borderRadius: '4px',
+                  background: `repeating-linear-gradient(
+                    45deg,
+                    #16A34A55 0px,
+                    #16A34A55 3px,
+                    transparent 3px,
+                    transparent 6px
+                  ), #F59E0B18`,
+                  border: '1px solid #16A34A80',
+                }}
+              />
+              <span style={{ fontSize: '10px', fontWeight: 700, color: textSecondary }}>
+                WO (striped) - Worked on weekly off
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CHART VIEW */}
+      {view === 'chart' && (
+        <div style={{ padding: '0 16px 16px' }}>
+          {/* Bar Chart */}
+          <div
+            style={{
+              background: cardBg,
+              borderRadius: THEME.radiusLg,
+              padding: '20px',
+              border: `1px solid ${border}`,
+              boxShadow: cardShadow,
+              marginBottom: '12px',
+            }}
+          >
             <div
               style={{
                 display: 'flex',
                 justifyContent: 'space-between',
-                alignItems: 'flex-start',
+                alignItems: 'center',
                 marginBottom: '16px',
-                position: 'relative',
-                zIndex: 1,
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <div
-                  style={{
-                    width: '52px',
-                    height: '52px',
-                    borderRadius: THEME.radiusMd,
-                    background: dark ? '#0F172A' : '#FFFFFF',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    boxShadow: '0 4px 12px rgba(16,185,129,0.15)',
-                    border: '1px solid #D1FAE5',
-                    overflow: 'hidden',
-                  }}
-                >
-                  <img
-                    src="/vision-earth-logo.png"
-                    alt="Vision Earth"
-                    style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                  />
-                </div>
-                <div>
-                  <div
-                    style={{
-                      fontSize: '16px',
-                      fontWeight: 800,
-                      color: textPrimary,
-                      letterSpacing: '0.5px',
-                      lineHeight: 1.1,
-                    }}
-                  >
-                    REPORT
-                  </div>
-                  <div
-                    style={{
-                      fontSize: '10px',
-                      fontWeight: 700,
-                      color: THEME.primary,
-                      letterSpacing: '3px',
-                      marginTop: '3px',
-                    }}
-                  >
-                    ANALYTICS
-                  </div>
-                </div>
-              </div>
-
-              <button
-                onClick={toggleDark}
+              <h4
                 style={{
-                  width: '40px',
-                  height: '40px',
-                  borderRadius: '50%',
-                  border: 'none',
-                  background: dark
-                    ? 'rgba(255,255,255,0.08)'
-                    : 'linear-gradient(135deg, #FEF3C7, #FDE68A)',
-                  fontSize: '16px',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  boxShadow: '0 4px 12px rgba(245,158,11,0.2)',
+                  fontSize: '14px',
+                  fontWeight: 800,
+                  color: textPrimary,
+                  margin: 0,
                 }}
               >
-                {dark ? '☀️' : '🌙'}
-              </button>
+                Monthly Summary
+              </h4>
+              <span style={{ fontSize: '11px', color: textMuted, fontWeight: 600 }}>
+                {getMonthName(month)} {year}
+              </span>
             </div>
 
-            <div
-              style={{
-                fontSize: '11px',
-                color: textMuted,
-                letterSpacing: '0.8px',
-                fontWeight: 500,
-                position: 'relative',
-                zIndex: 1,
-              }}
-            >
-              Attendance analytics for {getMonthName(month)} {year}
-            </div>
-          </div>
-        </div>
-
-        {/* FILTERS */}
-        <div style={{ padding: '0 16px 12px' }}>
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <select
-              value={month}
-              onChange={(e) => setMonth(parseInt(e.target.value))}
-              style={{
-                flex: 1,
-                padding: '12px 14px',
-                borderRadius: THEME.radiusMd,
-                border: `1px solid ${border}`,
-                background: cardBg,
-                color: textPrimary,
-                fontSize: '13px',
-                fontWeight: 600,
-                outline: 'none',
-                fontFamily: THEME.font,
-                cursor: 'pointer',
-                appearance: 'none',
-                backgroundImage: `url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e")`,
-                backgroundRepeat: 'no-repeat',
-                backgroundPosition: 'right 12px center',
-                backgroundSize: '16px',
-                paddingRight: '38px',
-                boxSizing: 'border-box',
-              }}
-            >
-              {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-                <option key={m} value={m} style={{ color: '#000', background: '#FFF' }}>
-                  {getMonthName(m)}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={year}
-              onChange={(e) => setYear(parseInt(e.target.value))}
-              style={{
-                flex: 1,
-                padding: '12px 14px',
-                borderRadius: THEME.radiusMd,
-                border: `1px solid ${border}`,
-                background: cardBg,
-                color: textPrimary,
-                fontSize: '13px',
-                fontWeight: 600,
-                outline: 'none',
-                fontFamily: THEME.font,
-                cursor: 'pointer',
-                appearance: 'none',
-                backgroundImage: `url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e")`,
-                backgroundRepeat: 'no-repeat',
-                backgroundPosition: 'right 12px center',
-                backgroundSize: '16px',
-                paddingRight: '38px',
-                boxSizing: 'border-box',
-              }}
-            >
-              {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i).map((y) => (
-                <option key={y} value={y} style={{ color: '#000', background: '#FFF' }}>
-                  {y}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* STATS GRID */}
-        <div style={{ padding: '0 16px 16px' }}>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(3, 1fr)',
-              gap: '10px',
-            }}
-          >
-            {[
-              { value: stats.present, label: 'Present', color: THEME.primary, accent: THEME.primary },
-              { value: stats.delayed, label: 'Delayed', color: THEME.amber, accent: THEME.amber },
-              { value: stats.beyondDelay, label: 'Beyond', color: THEME.red, accent: THEME.red },
-              { value: stats.absent, label: 'Absent', color: THEME.red, accent: THEME.red },
-              { value: stats.leave, label: 'Leave', color: THEME.blue, accent: THEME.blue },
-              { value: stats.forgotten, label: 'Forgot Out', color: THEME.orange, accent: THEME.orange },
-            ].map((stat, idx) => (
-              <div
-                key={idx}
-                style={{
-                  background: dark
-                    ? `linear-gradient(145deg, ${stat.accent}15 0%, #1E293B 60%)`
-                    : `linear-gradient(145deg, ${stat.accent}10 0%, #FFFFFF 60%)`,
-                  borderRadius: THEME.radiusMd,
-                  padding: '18px 10px 16px',
-                  textAlign: 'center',
-                  border: `1px solid ${dark ? 'rgba(255,255,255,0.05)' : stat.accent + '25'}`,
-                  boxShadow: dark
-                    ? '0 4px 12px rgba(0,0,0,0.25)'
-                    : `0 4px 12px ${stat.accent}10`,
-                  position: 'relative',
-                  overflow: 'hidden',
-                }}
+            <ResponsiveContainer width="100%" height={240}>
+              <BarChart
+                data={barChartData}
+                margin={{ top: 10, right: 10, left: -20, bottom: 20 }}
               >
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    height: '3px',
-                    background: `linear-gradient(90deg, ${stat.accent}, ${stat.accent}80)`,
-                    opacity: 0.9,
-                  }}
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  stroke={dark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)'}
+                  vertical={false}
                 />
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: '10px',
-                    right: '10px',
-                    width: '6px',
-                    height: '6px',
-                    borderRadius: '50%',
-                    background: stat.accent,
-                    boxShadow: `0 0 8px ${stat.accent}80`,
+                <XAxis
+                  dataKey="name"
+                  stroke={textMuted}
+                  fontSize={9}
+                  axisLine={{
+                    stroke: dark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.05)',
                   }}
+                  interval={0}
+                  angle={-20}
+                  textAnchor="end"
+                  height={50}
                 />
-                <div
-                  style={{
-                    fontSize: '28px',
-                    fontWeight: 900,
-                    color: stat.color,
-                    lineHeight: 1,
-                    marginBottom: '8px',
-                    letterSpacing: '-1px',
-                    fontVariantNumeric: 'tabular-nums',
+                <YAxis
+                  stroke={textMuted}
+                  fontSize={10}
+                  axisLine={{
+                    stroke: dark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.05)',
                   }}
-                >
-                  {stat.value}
-                </div>
-                <div
-                  style={{
-                    fontSize: '10px',
-                    fontWeight: 800,
-                    color: textMuted,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.7px',
-                  }}
-                >
-                  {stat.label}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* VIEW TOGGLE */}
-        <div style={{ padding: '0 16px 12px' }}>
-          <div
-            style={{
-              display: 'flex',
-              gap: '4px',
-              padding: '4px',
-              background: dark ? 'rgba(255,255,255,0.03)' : '#F1F5F9',
-              borderRadius: THEME.radiusPill,
-              border: `1px solid ${dark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)'}`,
-            }}
-          >
-            {[
-              { key: 'table', label: 'Table View' },
-              { key: 'chart', label: 'Chart View' },
-            ].map((v) => {
-              const active = view === v.key;
-              return (
-                <button
-                  key={v.key}
-                  onClick={() => setView(v.key)}
-                  style={{
-                    flex: 1,
-                    padding: '10px 6px',
-                    borderRadius: THEME.radiusPill,
-                    border: 'none',
-                    background: active ? (dark ? '#1E293B' : '#FFFFFF') : 'transparent',
-                    color: active ? THEME.primary : textSecondary,
-                    fontWeight: active ? 800 : 600,
+                  allowDecimals={false}
+                />
+                <Tooltip
+                  contentStyle={{
+                    background: cardBg,
+                    border: `1px solid ${border}`,
+                    borderRadius: '10px',
+                    color: textPrimary,
                     fontSize: '12px',
-                    cursor: 'pointer',
-                    transition: 'all 0.2s ease',
-                    boxShadow: active ? '0 2px 6px rgba(0,0,0,0.06)' : 'none',
-                    fontFamily: THEME.font,
+                    boxShadow: '0 4px 14px rgba(0,0,0,0.15)',
                   }}
-                >
-                  {v.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* TABLE VIEW */}
-        {view === 'table' && (
-          <div style={{ padding: '0 16px 16px' }}>
-            <div
-              style={{
-                background: cardBg,
-                borderRadius: THEME.radiusLg,
-                border: `1px solid ${border}`,
-                overflow: 'hidden',
-                boxShadow: cardShadow,
-              }}
-            >
-              <div style={{ overflowX: 'auto', maxWidth: '100%' }}>
-                <table
-                  style={{
-                    width: '100%',
-                    borderCollapse: 'collapse',
-                    fontSize: '12px',
-                    minWidth: '700px',
-                  }}
-                >
-                  <thead>
-                    <tr
-                      style={{
-                        background: dark ? '#0F172A' : '#F8FAFC',
-                        borderBottom: `1px solid ${border}`,
-                      }}
-                    >
-                      <th
-                        style={{
-                          padding: '12px 10px',
-                          textAlign: 'left',
-                          fontWeight: 800,
-                          color: textSecondary,
-                          fontSize: '10px',
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.5px',
-                          position: 'sticky',
-                          left: 0,
-                          background: dark ? '#0F172A' : '#F8FAFC',
-                          minWidth: '110px',
-                          zIndex: 2,
-                          borderRight: `1px solid ${border}`,
-                        }}
-                      >
-                        Employee
-                      </th>
-                      {[
-                        { label: 'Total', color: textSecondary, min: '40px' },
-                        { label: 'P', color: '#10B981', min: '28px' },
-                        { label: 'A', color: '#EF4444', min: '28px' },
-                        { label: 'F', color: '#F97316', min: '30px' },
-                        { label: 'D', color: '#F59E0B', min: '28px' },
-                        { label: 'B', color: '#DC2626', min: '28px' },
-                        { label: 'L', color: '#3B82F6', min: '28px' },
-                      ].map((h, i) => (
-                        <th
-                          key={i}
-                          style={{
-                            padding: '12px 6px',
-                            textAlign: 'center',
-                            fontWeight: 800,
-                            color: h.color,
-                            fontSize: '10px',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.3px',
-                            minWidth: h.min,
-                          }}
-                        >
-                          {h.label}
-                        </th>
-                      ))}
-                      {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => (
-                        <th
-                          key={day}
-                          style={{
-                            padding: '12px 4px',
-                            textAlign: 'center',
-                            fontWeight: 700,
-                            color: textMuted,
-                            fontSize: '9px',
-                            minWidth: '28px',
-                            background: dark ? '#0F172A' : '#F8FAFC',
-                          }}
-                        >
-                          {day}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {reportData.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={8 + daysInMonth}
-                          style={{
-                            padding: '40px',
-                            textAlign: 'center',
-                            color: textSecondary,
-                          }}
-                        >
-                          <div style={{ fontSize: '40px', marginBottom: '8px' }}>📊</div>
-                          <p style={{ fontWeight: 700 }}>No data available</p>
-                        </td>
-                      </tr>
-                    ) : (
-                      reportData.map((emp, idx) => (
-                        <tr
-                          key={emp.id || idx}
-                          style={{
-                            borderBottom:
-                              idx < reportData.length - 1 ? `1px solid ${border}` : 'none',
-                            background:
-                              idx % 2 === 0
-                                ? dark
-                                  ? 'rgba(255,255,255,0.02)'
-                                  : '#FAFAFA'
-                                : 'transparent',
-                          }}
-                        >
-                          <td
-                            style={{
-                              padding: '10px 10px',
-                              position: 'sticky',
-                              left: 0,
-                              background:
-                                idx % 2 === 0
-                                  ? dark
-                                    ? '#1E293B'
-                                    : '#FAFAFA'
-                                  : cardBg,
-                              minWidth: '110px',
-                              zIndex: 1,
-                              borderRight: `1px solid ${border}`,
-                            }}
-                          >
-                            <div
-                              style={{
-                                fontWeight: 800,
-                                color: textPrimary,
-                                fontSize: '12px',
-                              }}
-                            >
-                              {emp.name}
-                            </div>
-                            <div
-                              style={{
-                                fontSize: '10px',
-                                color: textMuted,
-                                fontWeight: 500,
-                              }}
-                            >
-                              {emp.employee_id}
-                            </div>
-                          </td>
-                          <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: textPrimary, fontSize: '12px' }}>
-                            {emp.total}
-                          </td>
-                          <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#10B981', fontSize: '12px' }}>
-                            {emp.present}
-                          </td>
-                          <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#EF4444', fontSize: '12px' }}>
-                            {emp.absent}
-                          </td>
-                          <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#F97316', fontSize: '12px' }}>
-                            {emp.forgotten || 0}
-                            {emp.forgottenPending > 0 && (
-                              <div style={{ fontSize: '7px', color: '#DC2626', fontWeight: 800, marginTop: '2px' }}>
-                                {emp.forgottenPending} pd
-                              </div>
-                            )}
-                          </td>
-                          <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#F59E0B', fontSize: '12px' }}>
-                            {emp.delayed}
-                          </td>
-                          <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#DC2626', fontSize: '12px' }}>
-                            {emp.beyondDelay}
-                          </td>
-                          <td style={{ padding: '10px 6px', textAlign: 'center', fontWeight: 800, color: '#3B82F6', fontSize: '12px' }}>
-                            {emp.leave}
-                          </td>
-                          {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => (
-                            <td
-                              key={day}
-                              style={{
-                                padding: '6px 2px',
-                                textAlign: 'center',
-                                fontSize: '11px',
-                              }}
-                            >
-                              {getStatusBadge(emp.days?.[day], day)}
-                            </td>
-                          ))}
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* Legend */}
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: '10px',
-                padding: '14px 16px',
-                marginTop: '12px',
-                background: cardBg,
-                borderRadius: THEME.radiusMd,
-                border: `1px solid ${border}`,
-                justifyContent: 'center',
-                boxShadow: cardShadow,
-              }}
-            >
-              {[
-                { color: '#10B981', label: 'P - Present' },
-                { color: '#EF4444', label: 'A - Absent' },
-                { color: '#F97316', label: 'F - Forgot' },
-                { color: '#F59E0B', label: 'D - Delayed' },
-                { color: '#DC2626', label: 'B - Beyond' },
-                { color: '#3B82F6', label: 'L - Leave' },
-                { color: '#8B5CF6', label: 'H - Holiday' },
-                { color: '#F59E0B', label: 'WO - Weekly Off' },
-              ].map((item, i) => (
-                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span
-                    style={{
-                      display: 'inline-block',
-                      width: '12px',
-                      height: '12px',
-                      borderRadius: '4px',
-                      background: item.color,
-                    }}
-                  />
-                  <span style={{ fontSize: '10px', fontWeight: 700, color: textSecondary }}>
-                    {item.label}
-                  </span>
-                </div>
-              ))}
-
-              {/* ✅ Striped H legend entry */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span
-                  style={{
-                    display: 'inline-block',
-                    width: '12px',
-                    height: '12px',
-                    borderRadius: '4px',
-                    background: `repeating-linear-gradient(
-                      45deg,
-                      #10B98155 0px,
-                      #10B98155 3px,
-                      transparent 3px,
-                      transparent 6px
-                    ), #8B5CF618`,
-                    border: '1px solid #10B98180',
-                  }}
+                  formatter={(value) => [`${value} days`, 'Count']}
                 />
-                <span style={{ fontSize: '10px', fontWeight: 700, color: textSecondary }}>
-                  H (striped) - Worked on holiday
-                </span>
-              </div>
-
-              {/* ✅ Striped WO legend entry */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span
-                  style={{
-                    display: 'inline-block',
-                    width: '12px',
-                    height: '12px',
-                    borderRadius: '4px',
-                    background: `repeating-linear-gradient(
-                      45deg,
-                      #10B98155 0px,
-                      #10B98155 3px,
-                      transparent 3px,
-                      transparent 6px
-                    ), #F59E0B18`,
-                    border: '1px solid #10B98180',
-                  }}
-                />
-                <span style={{ fontSize: '10px', fontWeight: 700, color: textSecondary }}>
-                  WO (striped) - Worked on weekly off
-                </span>
-              </div>
-            </div>
+                <Bar dataKey="count" radius={[6, 6, 0, 0]} barSize={32}>
+                  {barChartData.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={entry.color} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
           </div>
-        )}
 
-        {/* CHART VIEW */}
-        {view === 'chart' && (
-          <div style={{ padding: '0 16px 16px' }}>
-            {/* Bar Chart */}
+          {/* Pie Chart — CLICKABLE */}
+          {pieChartData.length > 0 && (
             <div
               style={{
                 background: cardBg,
@@ -1162,7 +1270,6 @@ export const Report = () => {
                 padding: '20px',
                 border: `1px solid ${border}`,
                 boxShadow: cardShadow,
-                marginBottom: '12px',
               }}
             >
               <div
@@ -1181,187 +1288,98 @@ export const Report = () => {
                     margin: 0,
                   }}
                 >
-                  Monthly Summary
+                  Distribution
                 </h4>
                 <span style={{ fontSize: '11px', color: textMuted, fontWeight: 600 }}>
-                  {getMonthName(month)} {year}
+                  Total: {stats.total}
+                </span>
+              </div>
+
+              <div
+                style={{
+                  padding: '8px 12px',
+                  background: dark ? 'rgba(22, 163, 74, 0.14)' : '#DCFCE7',
+                  borderRadius: '10px',
+                  border: '1px solid rgba(22, 163, 74, 0.3)',
+                  marginBottom: '12px',
+                  textAlign: 'center',
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '11px',
+                    color: dark ? '#4ADE80' : '#15803D',
+                    fontWeight: 700,
+                  }}
+                >
+                  👆 Tap any slice to see the dates
                 </span>
               </div>
 
               <ResponsiveContainer width="100%" height={240}>
-                <BarChart
-                  data={barChartData}
-                  margin={{ top: 10, right: 10, left: -20, bottom: 20 }}
-                >
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    stroke={dark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)'}
-                    vertical={false}
-                  />
-                  <XAxis
-                    dataKey="name"
-                    stroke={textMuted}
-                    fontSize={9}
-                    axisLine={{
-                      stroke: dark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.05)',
-                    }}
-                    interval={0}
-                    angle={-20}
-                    textAnchor="end"
-                    height={50}
-                  />
-                  <YAxis
-                    stroke={textMuted}
-                    fontSize={10}
-                    axisLine={{
-                      stroke: dark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.05)',
-                    }}
-                    allowDecimals={false}
-                  />
+                <PieChart>
+                  <Pie
+                    data={pieChartData}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={45}
+                    outerRadius={75}
+                    paddingAngle={3}
+                    dataKey="value"
+                    label={({ percent }) => `${(percent * 100).toFixed(0)}%`}
+                    fontSize={11}
+                    fontWeight={700}
+                    onClick={handleSliceClick}
+                    style={{ cursor: 'pointer' }}
+                  >
+                    {pieChartData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={entry.color} />
+                    ))}
+                  </Pie>
                   <Tooltip
                     contentStyle={{
-                      background: dark ? '#1E293B' : '#FFFFFF',
+                      background: cardBg,
                       border: `1px solid ${border}`,
                       borderRadius: '10px',
                       color: textPrimary,
                       fontSize: '12px',
-                      boxShadow: '0 4px 14px rgba(0,0,0,0.1)',
                     }}
-                    formatter={(value) => [`${value} days`, 'Count']}
+                    formatter={(value, name) => [`${value} days`, name]}
                   />
-                  <Bar dataKey="count" radius={[6, 6, 0, 0]} barSize={32}>
-                    {barChartData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Bar>
-                </BarChart>
+                  <Legend
+                    wrapperStyle={{
+                      fontSize: '11px',
+                      paddingTop: '8px',
+                      color: textMuted,
+                    }}
+                    iconType="circle"
+                    iconSize={8}
+                  />
+                </PieChart>
               </ResponsiveContainer>
             </div>
+          )}
 
-            {/* Pie Chart — CLICKABLE */}
-            {pieChartData.length > 0 && (
-              <div
-                style={{
-                  background: cardBg,
-                  borderRadius: THEME.radiusLg,
-                  padding: '20px',
-                  border: `1px solid ${border}`,
-                  boxShadow: cardShadow,
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    marginBottom: '16px',
-                  }}
-                >
-                  <h4
-                    style={{
-                      fontSize: '14px',
-                      fontWeight: 800,
-                      color: textPrimary,
-                      margin: 0,
-                    }}
-                  >
-                    Distribution
-                  </h4>
-                  <span style={{ fontSize: '11px', color: textMuted, fontWeight: 600 }}>
-                    Total: {stats.total}
-                  </span>
-                </div>
-
-                <div
-                  style={{
-                    padding: '8px 12px',
-                    background: dark ? 'rgba(16,185,129,0.08)' : THEME.primarySoft,
-                    borderRadius: '10px',
-                    border: `1px solid ${dark ? 'rgba(16,185,129,0.2)' : '#A7F3D0'}`,
-                    marginBottom: '12px',
-                    textAlign: 'center',
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      color: dark ? THEME.primaryLight : THEME.primaryDeep,
-                      fontWeight: 700,
-                    }}
-                  >
-                    👆 Tap any slice to see the dates
-                  </span>
-                </div>
-
-                <ResponsiveContainer width="100%" height={240}>
-                  <PieChart>
-                    <Pie
-                      data={pieChartData}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={45}
-                      outerRadius={75}
-                      paddingAngle={3}
-                      dataKey="value"
-                      label={({ percent }) => `${(percent * 100).toFixed(0)}%`}
-                      fontSize={11}
-                      fontWeight={700}
-                      onClick={handleSliceClick}
-                      style={{ cursor: 'pointer' }}
-                    >
-                      {pieChartData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.color} />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      contentStyle={{
-                        background: dark ? '#1E293B' : '#FFFFFF',
-                        border: `1px solid ${border}`,
-                        borderRadius: '10px',
-                        color: textPrimary,
-                        fontSize: '12px',
-                      }}
-                      formatter={(value, name) => [`${value} days`, name]}
-                    />
-                    <Legend
-                      wrapperStyle={{
-                        fontSize: '11px',
-                        paddingTop: '8px',
-                        color: textMuted,
-                      }}
-                      iconType="circle"
-                      iconSize={8}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-
-            {pieChartData.length === 0 && (
-              <div
-                style={{
-                  background: cardBg,
-                  borderRadius: THEME.radiusLg,
-                  padding: '40px 20px',
-                  border: `1px solid ${border}`,
-                  textAlign: 'center',
-                  color: textSecondary,
-                  boxShadow: cardShadow,
-                }}
-              >
-                <span style={{ fontSize: '32px' }}>📊</span>
-                <p style={{ marginTop: '8px', fontSize: '13px', fontWeight: 700 }}>
-                  No data available for charts
-                </p>
-              </div>
-            )}
-          </div>
-        )}
-
-        <div style={{ flex: 1, minHeight: '20px' }} />
-      </div>
-
-      <div style={{ height: '20px', flexShrink: 0 }} />
+          {pieChartData.length === 0 && (
+            <div
+              style={{
+                background: cardBg,
+                borderRadius: THEME.radiusLg,
+                padding: '40px 20px',
+                border: `1px solid ${border}`,
+                textAlign: 'center',
+                color: textSecondary,
+                boxShadow: cardShadow,
+              }}
+            >
+              <span style={{ fontSize: '32px' }}>📊</span>
+              <p style={{ marginTop: '8px', fontSize: '13px', fontWeight: 700 }}>
+                No data available for charts
+              </p>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* SLICE DETAIL MODAL */}
       {sliceModal.open && (
@@ -1373,7 +1391,7 @@ export const Report = () => {
             alignItems: 'center',
             justifyContent: 'center',
             padding: '16px',
-            background: 'rgba(0,0,0,0.6)',
+            background: 'rgba(2, 6, 23, 0.72)',
             backdropFilter: 'blur(6px)',
             zIndex: 1000,
           }}
@@ -1396,7 +1414,8 @@ export const Report = () => {
               width: '100%',
               maxHeight: '80vh',
               overflowY: 'auto',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+              border: `1px solid ${border}`,
+              boxShadow: '0 20px 60px rgba(2, 6, 23, 0.5)',
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -1496,7 +1515,7 @@ export const Report = () => {
                       key={idx}
                       style={{
                         padding: '12px 14px',
-                        background: dark ? '#0F172A' : '#F8FAFC',
+                        background: surfaceBg,
                         borderRadius: THEME.radiusMd,
                         border: `1px solid ${border}`,
                       }}
@@ -1641,11 +1660,13 @@ export const Report = () => {
                               gap: '10px',
                               padding: '8px 10px',
                               background: item.resolved
-                                ? THEME.primary + '10'
-                                : THEME.red + '10',
+                                ? 'rgba(22, 163, 74, 0.1)'
+                                : 'rgba(239, 68, 68, 0.1)',
                               borderRadius: '10px',
                               border: `1px solid ${
-                                item.resolved ? THEME.primary + '25' : THEME.red + '25'
+                                item.resolved
+                                  ? 'rgba(22, 163, 74, 0.25)'
+                                  : 'rgba(239, 68, 68, 0.25)'
                               }`,
                             }}
                           >
@@ -1676,7 +1697,7 @@ export const Report = () => {
                                     style={{
                                       fontSize: '12px',
                                       fontWeight: 800,
-                                      color: dark ? THEME.primaryLight : THEME.primaryDeep,
+                                      color: dark ? '#4ADE80' : '#15803D',
                                     }}
                                   >
                                     {formatDate(item.resolvedDate)}
@@ -1686,12 +1707,12 @@ export const Report = () => {
                                           marginLeft: '6px',
                                           padding: '2px 8px',
                                           borderRadius: '8px',
-                                          background: (statusColors[item.resolvedStatus] || THEME.primary) + '20',
-                                          color: statusColors[item.resolvedStatus] || THEME.primary,
+                                          background: (statusColors[item.resolvedStatus] || '#16A34A') + '20',
+                                          color: statusColors[item.resolvedStatus] || '#16A34A',
                                           fontSize: '10px',
                                           fontWeight: 800,
                                           border: `1px solid ${
-                                            (statusColors[item.resolvedStatus] || THEME.primary) + '30'
+                                            (statusColors[item.resolvedStatus] || '#16A34A') + '30'
                                           }`,
                                         }}
                                       >
@@ -1751,12 +1772,12 @@ export const Report = () => {
                 marginTop: '16px',
                 borderRadius: THEME.radiusMd,
                 border: 'none',
-                background: `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                background: 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
                 color: '#FFFFFF',
                 fontWeight: 800,
                 fontSize: '14px',
                 cursor: 'pointer',
-                boxShadow: THEME.shadowGreen,
+                boxShadow: '0 4px 14px rgba(22, 163, 74, 0.35)',
                 fontFamily: THEME.font,
                 letterSpacing: '0.3px',
               }}

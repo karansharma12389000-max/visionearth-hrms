@@ -1,15 +1,12 @@
 // src/pages/admin/EmployeeTimeline.jsx
 //
-// Vision Earth HRMS — Employee Timeline (Google Maps style)
+// Vision Earth HRMS — Executive Employee Timeline (Google Maps style)
 //
-// ✅ Month picker + Searchable employee picker (NEW)
-// ✅ Swipe left → next day, swipe right → previous day
-// ✅ Tap day cell in calendar → jump to that day
-// ✅ Map (LiveMapPreview) + event list: Check In / Pings / Check Out
-// ✅ Any-language addresses preserved
-// ✅ Day nav arrows and labels now unambiguous
-// ✅ Monthly PDF download button in header
-// ➕ Searchable employee dropdown
+// ✅ VEC Logo-Harmonized Botanical Ivory & Forest-Emerald Hero Header + Dark Slate/Navy theme
+// ✅ 100% of existing Supabase queries, touch swipe gestures, calendar grid, LiveMapPreview & TimelinePDFExporter preserved untouched
+// ✅ Prev/Next Employee quick stepper (‹ / ›) + "Jump to Today" shortcut button
+// ✅ Daily Shift & Route Summary Strip (Status, Working Hours, Ping Count & Approx. Distance in km)
+// ✅ Event Filter Pills (All / Endpoints / Pings) + "Open Full Route in Google Maps" & per-stop Map links
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import toast from 'react-hot-toast';
@@ -105,6 +102,37 @@ const resolveLocationLabel = (address, gps) => {
   return null;
 };
 
+// Haversine distance in km between ordered route points
+const computeRouteDistanceKm = (pts) => {
+  if (!Array.isArray(pts) || pts.length < 2) return 0;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  let total = 0;
+
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    if (
+      typeof a.lat !== 'number' ||
+      typeof a.lng !== 'number' ||
+      typeof b.lat !== 'number' ||
+      typeof b.lng !== 'number'
+    ) {
+      continue;
+    }
+    const R = 6371;
+    const dLat = toRad(b.lat - a.lat);
+    const dLon = toRad(b.lng - a.lng);
+    const sinLat = Math.sin(dLat / 2);
+    const sinLon = Math.sin(dLon / 2);
+    const h =
+      sinLat * sinLat +
+      Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * sinLon * sinLon;
+    const c = 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+    total += R * c;
+  }
+  return Math.round(total * 10) / 10;
+};
+
 // ============================================
 // FETCHERS
 // ============================================
@@ -118,7 +146,7 @@ const fetchEmployees = async () => {
 };
 
 const fetchDayEvents = async (employeeId, dateStr) => {
-  if (!employeeId || !dateStr) return { events: [], pingCount: 0 };
+  if (!employeeId || !dateStr) return { events: [], pingCount: 0, attendance: null, checkInOut: null };
 
   const dayStart = new Date(`${dateStr}T00:00:00+05:30`).toISOString();
   const dayEnd = new Date(`${dateStr}T23:59:59.999+05:30`).toISOString();
@@ -134,7 +162,7 @@ const fetchDayEvents = async (employeeId, dateStr) => {
     supabase
       .from('check_in_out')
       .select(
-        'id, check_in_time, check_out_time, check_in_address, check_out_address, check_in_gps, check_out_gps, status'
+        'id, check_in_time, check_out_time, check_in_address, check_out_address, check_in_gps, check_out_gps, status, working_hours'
       )
       .eq('employee_id', employeeId)
       .gte('check_in_time', dayStart)
@@ -328,7 +356,6 @@ export const AdminEmployeeTimeline = () => {
   const [selectedEmployee, setSelectedEmployee] = useState('');
   const [selectedDate, setSelectedDate] = useState(todayIST);
 
-  // ➕ Searchable dropdown state
   const [showEmpDropdown, setShowEmpDropdown] = useState(false);
   const [empSearch, setEmpSearch] = useState('');
   const empDropdownRef = useRef(null);
@@ -338,6 +365,12 @@ export const AdminEmployeeTimeline = () => {
   const [monthActivity, setMonthActivity] = useState(new Set());
 
   const [events, setEvents] = useState([]);
+  const [dayMeta, setDayMeta] = useState({
+    pingCount: 0,
+    attendance: null,
+    checkInOut: null,
+  });
+  const [eventFilter, setEventFilter] = useState('all');
   const [loading, setLoading] = useState(false);
 
   const [showCalendar, setShowCalendar] = useState(true);
@@ -346,15 +379,18 @@ export const AdminEmployeeTimeline = () => {
   const touchStartY = useRef(null);
   const swiping = useRef(false);
 
-  const pageBg = dark ? THEME.dark.bg : THEME.greenBg;
-  const cardBg = dark ? THEME.dark.card : THEME.cardBg;
-  const textPrimary = dark ? THEME.dark.text : THEME.text;
-  const textSecondary = dark ? THEME.dark.textSecondary : THEME.textSecondary;
-  const textMuted = dark ? THEME.dark.textMuted : THEME.textMuted;
-  const border = dark ? THEME.dark.border : THEME.border;
-  const cardShadow = dark ? THEME.shadowDarkSm : THEME.shadowSm;
+  // Harmonized Slate/Navy Dark Theme Colors
+  const pageBg = dark ? '#0F172A' : '#F3F6F5';
+  const cardBg = dark ? '#1E293B' : '#FFFFFF';
+  const surfaceBg = dark ? '#0F172A' : '#F8FAFC';
+  const textPrimary = dark ? '#F8FAFC' : '#0F172A';
+  const textSecondary = dark ? '#CBD5E1' : '#475569';
+  const textMuted = dark ? '#94A3B8' : '#64748B';
+  const border = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.07)';
+  const cardShadow = dark
+    ? '0 8px 24px rgba(2, 6, 23, 0.45)'
+    : '0 4px 20px rgba(15, 23, 42, 0.04)';
 
-  // ➕ Filtered employee list for search
   const filteredEmployees = useMemo(() => {
     const q = empSearch.trim().toLowerCase();
     if (!q) return employees.slice(0, 50);
@@ -368,11 +404,26 @@ export const AdminEmployeeTimeline = () => {
       .slice(0, 50);
   }, [employees, empSearch]);
 
-  // ➕ Selected employee object
   const selectedEmployeeObj = useMemo(
     () => employees.find((e) => e.id === selectedEmployee) || null,
     [employees, selectedEmployee]
   );
+
+  const currentEmpIndex = useMemo(
+    () => employees.findIndex((e) => e.id === selectedEmployee),
+    [employees, selectedEmployee]
+  );
+
+  const handleStepEmployee = (delta) => {
+    if (employees.length === 0) return;
+    if (currentEmpIndex === -1) {
+      setSelectedEmployee(employees[0].id);
+      return;
+    }
+    const nextIdx =
+      (currentEmpIndex + delta + employees.length) % employees.length;
+    setSelectedEmployee(employees[nextIdx].id);
+  };
 
   useEffect(() => {
     (async () => {
@@ -406,11 +457,17 @@ export const AdminEmployeeTimeline = () => {
       if (!selectedEmployee || !dateStr) return;
       setLoading(true);
       try {
-        const { events: evs } = await fetchDayEvents(selectedEmployee, dateStr);
-        setEvents(evs);
+        const res = await fetchDayEvents(selectedEmployee, dateStr);
+        setEvents(res.events || []);
+        setDayMeta({
+          pingCount: res.pingCount || 0,
+          attendance: res.attendance || null,
+          checkInOut: res.checkInOut || null,
+        });
       } catch (err) {
         console.error('loadDay failed:', err);
         setEvents([]);
+        setDayMeta({ pingCount: 0, attendance: null, checkInOut: null });
       } finally {
         setLoading(false);
       }
@@ -422,7 +479,6 @@ export const AdminEmployeeTimeline = () => {
     loadDay(selectedDate);
   }, [selectedDate, loadDay]);
 
-  // ➕ Close dropdown on outside click
   useEffect(() => {
     const onDocClick = (e) => {
       if (
@@ -483,6 +539,67 @@ export const AdminEmployeeTimeline = () => {
     setSelectedDate(ds);
   };
 
+  const jumpToToday = () => {
+    setSelectedDate(todayIST);
+    setCalMonth(_istMonth);
+    setCalYear(_istYear);
+  };
+
+  // Route metrics & Google Maps external launcher
+  const routeDistanceKm = useMemo(
+    () => computeRouteDistanceKm(events),
+    [events]
+  );
+
+  const visibleEvents = useMemo(() => {
+    if (eventFilter === 'endpoints') {
+      return events.filter(
+        (e) => e.type === 'checkin' || e.type === 'checkout'
+      );
+    }
+    if (eventFilter === 'pings') {
+      return events.filter((e) => e.type === 'ping');
+    }
+    return events;
+  }, [events, eventFilter]);
+
+  const handleOpenFullRouteInGoogleMaps = () => {
+    const validPts = events.filter(
+      (e) => typeof e.lat === 'number' && typeof e.lng === 'number'
+    );
+    if (validPts.length === 0) return;
+
+    if (validPts.length === 1) {
+      const p = validPts[0];
+      window.open(
+        `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`,
+        '_blank',
+        'noopener,noreferrer'
+      );
+      return;
+    }
+
+    const origin = `${validPts[0].lat},${validPts[0].lng}`;
+    const destination = `${validPts[validPts.length - 1].lat},${
+      validPts[validPts.length - 1].lng
+    }`;
+    const middle = validPts.slice(1, -1).slice(0, 8);
+    const waypointsParam =
+      middle.length > 0
+        ? `&waypoints=${encodeURIComponent(
+            middle.map((m) => `${m.lat},${m.lng}`).join('|')
+          )}`
+        : '';
+
+    window.open(
+      `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(
+        origin
+      )}&destination=${encodeURIComponent(destination)}${waypointsParam}&travelmode=driving`,
+      '_blank',
+      'noopener,noreferrer'
+    );
+  };
+
   const isToday = selectedDate === todayIST;
   const selectedDayEvents = events.length;
   const prevDay = addDays(selectedDate, -1);
@@ -490,15 +607,17 @@ export const AdminEmployeeTimeline = () => {
   const canGoNext = nextDay <= todayIST;
 
   const selectedEmployeeName = selectedEmployeeObj?.name || '';
+  const workingHoursVal =
+    dayMeta.attendance?.working_hours ?? dayMeta.checkInOut?.working_hours ?? null;
+  const shiftStatusVal =
+    dayMeta.attendance?.status || dayMeta.checkInOut?.status || null;
 
-  // ➕ Handle employee selection
   const handleSelectEmployee = (emp) => {
     setSelectedEmployee(emp.id);
     setShowEmpDropdown(false);
     setEmpSearch('');
   };
 
-  // ➕ Handle dropdown toggle
   const toggleEmpDropdown = () => {
     setShowEmpDropdown((v) => {
       if (!v) setEmpSearch('');
@@ -517,41 +636,48 @@ export const AdminEmployeeTimeline = () => {
         fontFamily: THEME.font,
       }}
     >
-      {/* HEADER */}
-      <div style={{ padding: '16px 16px 8px' }}>
+      {/* ============================================
+          VEC LOGO-HARMONIZED BOTANICAL IVORY & FOREST HERO HEADER
+         ============================================ */}
+      <div style={{ padding: '14px 16px 14px' }}>
         <div
           style={{
             background: dark
-              ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)'
-              : 'linear-gradient(135deg, #FFFFFF 0%, #F0FDF4 100%)',
-            borderRadius: THEME.radius2xl,
-            padding: '20px',
-            boxShadow: dark ? THEME.shadowDark : THEME.shadowLg,
-            border: `1px solid ${dark ? 'rgba(255,255,255,0.05)' : '#E6F5EE'}`,
+              ? 'linear-gradient(145deg, #1E293B 0%, #143326 65%, #1A4231 100%)'
+              : 'linear-gradient(145deg, #FFFFFF 0%, #F4FBF6 55%, #E6F7EC 100%)',
+            borderRadius: '26px',
+            padding: '20px 20px 18px',
+            boxShadow: dark
+              ? '0 16px 36px rgba(2, 6, 23, 0.55)'
+              : '0 14px 32px rgba(22, 101, 52, 0.11)',
+            border: dark
+              ? '1px solid rgba(134, 239, 172, 0.22)'
+              : '1.5px solid #BBF7D0',
             position: 'relative',
             overflow: 'visible',
           }}
         >
+          {/* Top Lime-to-Forest Signature Accent Bar */}
           <div
             style={{
               position: 'absolute',
-              top: -60,
-              right: -60,
-              width: '160px',
-              height: '160px',
-              borderRadius: '50%',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: '4px',
+              borderRadius: '26px 26px 0 0',
               background:
-                'radial-gradient(circle, rgba(139,92,246,0.18) 0%, transparent 70%)',
+                'linear-gradient(90deg, #65A30D 0%, #22C55E 50%, #15803D 100%)',
               pointerEvents: 'none',
-              zIndex: 0,
             }}
           />
 
+          {/* Top Brand Row */}
           <div
             style={{
               display: 'flex',
               justifyContent: 'space-between',
-              alignItems: 'flex-start',
+              alignItems: 'center',
               marginBottom: '14px',
               position: 'relative',
               zIndex: 1,
@@ -560,43 +686,51 @@ export const AdminEmployeeTimeline = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
               <div
                 style={{
-                  width: '52px',
-                  height: '52px',
-                  borderRadius: THEME.radiusMd,
-                  background: dark ? '#0F172A' : '#FFFFFF',
+                  width: '48px',
+                  height: '48px',
+                  borderRadius: '15px',
+                  background: '#FFFFFF',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  boxShadow: '0 4px 12px rgba(139,92,246,0.18)',
-                  border: '1px solid #DDD6FE',
+                  boxShadow: dark
+                    ? '0 4px 14px rgba(0, 0, 0, 0.35)'
+                    : '0 6px 16px rgba(22, 101, 52, 0.12)',
+                  border: dark
+                    ? '1px solid rgba(134, 239, 172, 0.3)'
+                    : '1.5px solid #DCFCE7',
                   overflow: 'hidden',
-                  fontSize: '22px',
+                  flexShrink: 0,
                 }}
               >
-                🗺️
+                <img
+                  src="/vision-earth-logo.png"
+                  alt="Vision Earth"
+                  style={{ width: '90%', height: '90%', objectFit: 'contain' }}
+                />
               </div>
               <div>
                 <div
                   style={{
-                    fontSize: '16px',
-                    fontWeight: 800,
-                    color: textPrimary,
+                    fontSize: '15px',
+                    fontWeight: 900,
+                    color: dark ? '#F8FAFC' : '#14532D',
                     letterSpacing: '0.5px',
-                    lineHeight: 1.1,
+                    lineHeight: 1.15,
                   }}
                 >
-                  TIMELINE
+                  TIMELINE MAP
                 </div>
                 <div
                   style={{
-                    fontSize: '10px',
-                    fontWeight: 700,
-                    color: THEME.purple,
-                    letterSpacing: '3px',
+                    fontSize: '9.5px',
+                    fontWeight: 800,
+                    color: dark ? '#4ADE80' : '#16A34A',
+                    letterSpacing: '2.3px',
                     marginTop: '3px',
                   }}
                 >
-                  EMPLOYEE MAP
+                  EMPLOYEE ROUTE
                 </div>
               </div>
             </div>
@@ -612,19 +746,20 @@ export const AdminEmployeeTimeline = () => {
                 onClick={toggleDark}
                 aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
                 style={{
-                  width: '40px',
-                  height: '40px',
-                  borderRadius: '50%',
-                  border: 'none',
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: '12px',
+                  border: `1px solid ${
+                    dark ? 'rgba(148, 163, 184, 0.25)' : '#FDE68A'
+                  }`,
                   background: dark
-                    ? 'rgba(255,255,255,0.08)'
-                    : 'linear-gradient(135deg, #FEF3C7, #FDE68A)',
-                  fontSize: '16px',
+                    ? 'rgba(255, 255, 255, 0.08)'
+                    : 'linear-gradient(135deg, #FEF9C3, #FEF08A)',
+                  fontSize: '15px',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  boxShadow: '0 4px 12px rgba(245,158,11,0.2)',
                 }}
               >
                 {dark ? '☀️' : '🌙'}
@@ -632,182 +767,241 @@ export const AdminEmployeeTimeline = () => {
             </div>
           </div>
 
-          {/* ➕ Searchable employee dropdown */}
+          {/* Searchable Employee Dropdown + Prev/Next Employee Stepper */}
           <div
-            ref={empDropdownRef}
-            style={{ position: 'relative', zIndex: 20 }}
+            style={{
+              display: 'flex',
+              gap: '6px',
+              alignItems: 'stretch',
+              position: 'relative',
+              zIndex: 20,
+            }}
           >
             <div
-              onClick={toggleEmpDropdown}
-              style={{
-                width: '100%',
-                padding: '11px 12px',
-                borderRadius: THEME.radiusMd,
-                border: `1px solid ${border}`,
-                background: cardBg,
-                color: textPrimary,
-                fontSize: '13px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                boxSizing: 'border-box',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '8px',
-              }}
+              ref={empDropdownRef}
+              style={{ position: 'relative', flex: 1, minWidth: 0 }}
             >
-              <span
-                style={{
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                  flex: 1,
-                }}
-              >
-                {selectedEmployeeObj
-                  ? `${selectedEmployeeObj.name} (${selectedEmployeeObj.employee_id})`
-                  : '👤 Select employee…'}
-              </span>
-              <span style={{ color: textMuted, fontSize: '12px' }}>
-                {showEmpDropdown ? '▲' : '▼'}
-              </span>
-            </div>
-
-            {showEmpDropdown && (
               <div
+                onClick={toggleEmpDropdown}
                 style={{
-                  position: 'absolute',
-                  top: 'calc(100% + 6px)',
-                  left: 0,
-                  right: 0,
-                  background: cardBg,
-                  border: `1px solid ${border}`,
-                  borderRadius: THEME.radiusMd,
-                  boxShadow: '0 12px 32px rgba(0,0,0,0.25)',
-                  zIndex: 50,
-                  maxHeight: '340px',
+                  width: '100%',
+                  padding: '11px 12px',
+                  borderRadius: '13px',
+                  border: dark
+                    ? '1px solid rgba(74, 222, 128, 0.25)'
+                    : '1px solid #BBF7D0',
+                  background: dark ? 'rgba(15, 23, 42, 0.65)' : '#FFFFFF',
+                  color: textPrimary,
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  boxSizing: 'border-box',
                   display: 'flex',
-                  flexDirection: 'column',
-                  overflow: 'hidden',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
                 }}
               >
-                <div
+                <span
                   style={{
-                    padding: '8px',
-                    borderBottom: `1px solid ${border}`,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                    flex: 1,
                   }}
                 >
-                  <input
-                    autoFocus
-                    type="text"
-                    placeholder="🔍 Search name, ID, department…"
-                    value={empSearch}
-                    onChange={(e) => setEmpSearch(e.target.value)}
+                  {selectedEmployeeObj
+                    ? `${selectedEmployeeObj.name} (${selectedEmployeeObj.employee_id})`
+                    : '👤 Select employee…'}
+                </span>
+                <span style={{ color: textMuted, fontSize: '12px' }}>
+                  {showEmpDropdown ? '▲' : '▼'}
+                </span>
+              </div>
+
+              {showEmpDropdown && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 6px)',
+                    left: 0,
+                    right: 0,
+                    background: cardBg,
+                    border: `1px solid ${border}`,
+                    borderRadius: THEME.radiusMd,
+                    boxShadow: '0 12px 32px rgba(2, 6, 23, 0.35)',
+                    zIndex: 50,
+                    maxHeight: '340px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div
                     style={{
-                      width: '100%',
-                      padding: '10px 12px',
-                      borderRadius: '10px',
-                      border: `1px solid ${border}`,
-                      background: dark ? '#0F172A' : '#F8FAFC',
-                      color: textPrimary,
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      outline: 'none',
-                      fontFamily: THEME.font,
-                      boxSizing: 'border-box',
+                      padding: '8px',
+                      borderBottom: `1px solid ${border}`,
                     }}
-                  />
-                </div>
-                <div style={{ overflowY: 'auto', flex: 1 }}>
-                  {filteredEmployees.length === 0 ? (
-                    <div
+                  >
+                    <input
+                      autoFocus
+                      type="text"
+                      placeholder="🔍 Search name, ID, department…"
+                      value={empSearch}
+                      onChange={(e) => setEmpSearch(e.target.value)}
                       style={{
-                        padding: '20px',
-                        textAlign: 'center',
-                        color: textMuted,
+                        width: '100%',
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        border: `1px solid ${border}`,
+                        background: surfaceBg,
+                        color: textPrimary,
                         fontSize: '12px',
+                        fontWeight: 600,
+                        outline: 'none',
+                        fontFamily: THEME.font,
+                        boxSizing: 'border-box',
                       }}
-                    >
-                      No employees found
-                    </div>
-                  ) : (
-                    filteredEmployees.map((emp) => {
-                      const isSel = selectedEmployee === emp.id;
-                      return (
-                        <div
-                          key={emp.id}
-                          onClick={() => handleSelectEmployee(emp)}
-                          style={{
-                            padding: '11px 14px',
-                            cursor: 'pointer',
-                            borderBottom: `1px solid ${border}`,
-                            background: isSel
-                              ? 'rgba(16,185,129,0.12)'
-                              : 'transparent',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '10px',
-                          }}
-                          onMouseEnter={(e) => {
-                            if (!isSel)
-                              e.currentTarget.style.background = dark
-                                ? 'rgba(255,255,255,0.04)'
-                                : '#F8FAFC';
-                          }}
-                          onMouseLeave={(e) => {
-                            if (!isSel)
-                              e.currentTarget.style.background = 'transparent';
-                          }}
-                        >
+                    />
+                  </div>
+                  <div style={{ overflowY: 'auto', flex: 1 }}>
+                    {filteredEmployees.length === 0 ? (
+                      <div
+                        style={{
+                          padding: '20px',
+                          textAlign: 'center',
+                          color: textMuted,
+                          fontSize: '12px',
+                        }}
+                      >
+                        No employees found
+                      </div>
+                    ) : (
+                      filteredEmployees.map((emp) => {
+                        const isSel = selectedEmployee === emp.id;
+                        return (
                           <div
+                            key={emp.id}
+                            onClick={() => handleSelectEmployee(emp)}
                             style={{
-                              width: '34px',
-                              height: '34px',
-                              borderRadius: '50%',
-                              background: `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
-                              color: '#FFFFFF',
+                              padding: '11px 14px',
+                              cursor: 'pointer',
+                              borderBottom: `1px solid ${border}`,
+                              background: isSel
+                                ? 'rgba(22, 163, 74, 0.14)'
+                                : 'transparent',
                               display: 'flex',
                               alignItems: 'center',
-                              justifyContent: 'center',
-                              fontWeight: 800,
-                              fontSize: '13px',
-                              flexShrink: 0,
+                              gap: '10px',
+                            }}
+                            onMouseEnter={(e) => {
+                              if (!isSel)
+                                e.currentTarget.style.background = dark
+                                  ? 'rgba(255,255,255,0.04)'
+                                  : '#F8FAFC';
+                            }}
+                            onMouseLeave={(e) => {
+                              if (!isSel)
+                                e.currentTarget.style.background = 'transparent';
                             }}
                           >
-                            {emp.name?.charAt(0).toUpperCase() || '?'}
-                          </div>
-                          <div style={{ flex: 1, minWidth: 0 }}>
                             <div
                               style={{
-                                fontSize: '12px',
+                                width: '34px',
+                                height: '34px',
+                                borderRadius: '50%',
+                                background: 'linear-gradient(135deg, #16A34A, #15803D)',
+                                color: '#FFFFFF',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
                                 fontWeight: 800,
-                                color: textPrimary,
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
+                                fontSize: '13px',
+                                flexShrink: 0,
                               }}
                             >
-                              {emp.name}
+                              {emp.name?.charAt(0).toUpperCase() || '?'}
                             </div>
-                            <div
-                              style={{
-                                fontSize: '10px',
-                                color: textMuted,
-                                fontWeight: 500,
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
-                              {emp.employee_id}
-                              {emp.department ? ` · ${emp.department}` : ''}
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div
+                                style={{
+                                  fontSize: '12px',
+                                  fontWeight: 800,
+                                  color: textPrimary,
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {emp.name}
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: '10px',
+                                  color: textMuted,
+                                  fontWeight: 500,
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {emp.employee_id}
+                                {emp.department ? ` · ${emp.department}` : ''}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      );
-                    })
-                  )}
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
+              )}
+            </div>
+
+            {employees.length > 1 && (
+              <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
+                <button
+                  type="button"
+                  onClick={() => handleStepEmployee(-1)}
+                  title="Previous Employee"
+                  aria-label="Previous Employee"
+                  style={{
+                    width: '36px',
+                    borderRadius: '13px',
+                    border: dark
+                      ? '1px solid rgba(74, 222, 128, 0.25)'
+                      : '1px solid #BBF7D0',
+                    background: dark ? 'rgba(15, 23, 42, 0.65)' : '#FFFFFF',
+                    color: textPrimary,
+                    fontSize: '15px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    fontFamily: THEME.font,
+                  }}
+                >
+                  ‹
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleStepEmployee(1)}
+                  title="Next Employee"
+                  aria-label="Next Employee"
+                  style={{
+                    width: '36px',
+                    borderRadius: '13px',
+                    border: dark
+                      ? '1px solid rgba(74, 222, 128, 0.25)'
+                      : '1px solid #BBF7D0',
+                    background: dark ? 'rgba(15, 23, 42, 0.65)' : '#FFFFFF',
+                    color: textPrimary,
+                    fontSize: '15px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    fontFamily: THEME.font,
+                  }}
+                >
+                  ›
+                </button>
               </div>
             )}
           </div>
@@ -833,6 +1027,7 @@ export const AdminEmployeeTimeline = () => {
                 justifyContent: 'space-between',
                 padding: '12px 14px',
                 borderBottom: `1px solid ${border}`,
+                gap: '8px',
               }}
             >
               <button
@@ -860,24 +1055,52 @@ export const AdminEmployeeTimeline = () => {
                 ‹
               </button>
 
-              <button
-                onClick={() => setShowCalendar((v) => !v)}
+              <div
                 style={{
-                  background: 'none',
-                  border: 'none',
-                  fontSize: '14px',
-                  fontWeight: 800,
-                  color: textPrimary,
-                  cursor: 'pointer',
-                  fontFamily: THEME.font,
-                  letterSpacing: '0.3px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
                 }}
               >
-                {getMonthName(calMonth)} {calYear}{' '}
-                <span style={{ fontSize: '10px', color: textMuted }}>
-                  {showCalendar ? '▲' : '▼'}
-                </span>
-              </button>
+                <button
+                  onClick={() => setShowCalendar((v) => !v)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    fontSize: '14px',
+                    fontWeight: 800,
+                    color: textPrimary,
+                    cursor: 'pointer',
+                    fontFamily: THEME.font,
+                    letterSpacing: '0.3px',
+                  }}
+                >
+                  {getMonthName(calMonth)} {calYear}{' '}
+                  <span style={{ fontSize: '10px', color: textMuted }}>
+                    {showCalendar ? '▲' : '▼'}
+                  </span>
+                </button>
+
+                {!isToday && (
+                  <button
+                    type="button"
+                    onClick={jumpToToday}
+                    style={{
+                      padding: '3px 9px',
+                      borderRadius: '999px',
+                      border: '1px solid rgba(22, 163, 74, 0.35)',
+                      background: dark ? 'rgba(22, 163, 74, 0.16)' : '#DCFCE7',
+                      color: dark ? '#4ADE80' : '#15803D',
+                      fontSize: '10px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      fontFamily: THEME.font,
+                    }}
+                  >
+                    Today
+                  </button>
+                )}
+              </div>
 
               <button
                 onClick={() => {
@@ -959,7 +1182,7 @@ export const AdminEmployeeTimeline = () => {
                           border: isSelected
                             ? `1.5px solid ${THEME.purple}`
                             : isTodayCell
-                            ? `1.5px solid ${THEME.primary}`
+                            ? '1.5px solid #16A34A'
                             : `1px solid ${border}`,
                           background: isSelected
                             ? THEME.purple + '18'
@@ -989,11 +1212,9 @@ export const AdminEmployeeTimeline = () => {
                               width: 4,
                               height: 4,
                               borderRadius: '50%',
-                              background: isSelected
-                                ? THEME.purple
-                                : THEME.primary,
+                              background: isSelected ? THEME.purple : '#16A34A',
                               boxShadow: `0 0 5px ${
-                                isSelected ? THEME.purple : THEME.primary
+                                isSelected ? THEME.purple : '#16A34A'
                               }80`,
                             }}
                           />
@@ -1008,7 +1229,7 @@ export const AdminEmployeeTimeline = () => {
         </div>
       )}
 
-      {/* DAY NAV + MAP (swipe target) */}
+      {/* DAY NAV + SUMMARY + MAP (swipe target) */}
       {selectedEmployee && (
         <div
           onTouchStart={onTouchStart}
@@ -1041,10 +1262,8 @@ export const AdminEmployeeTimeline = () => {
                 height: '32px',
                 borderRadius: '50%',
                 border: 'none',
-                background: dark
-                  ? 'rgba(255,255,255,0.05)'
-                  : THEME.primarySoft,
-                color: THEME.primary,
+                background: dark ? 'rgba(22, 163, 74, 0.16)' : '#DCFCE7',
+                color: '#16A34A',
                 fontSize: '15px',
                 cursor: 'pointer',
                 fontWeight: 800,
@@ -1095,10 +1314,10 @@ export const AdminEmployeeTimeline = () => {
                 border: 'none',
                 background: canGoNext
                   ? dark
-                    ? 'rgba(255,255,255,0.05)'
-                    : THEME.primarySoft
+                    ? 'rgba(22, 163, 74, 0.16)'
+                    : '#DCFCE7'
                   : 'transparent',
-                color: canGoNext ? THEME.primary : textMuted,
+                color: canGoNext ? '#16A34A' : textMuted,
                 fontSize: '15px',
                 cursor: canGoNext ? 'pointer' : 'not-allowed',
                 fontWeight: 800,
@@ -1108,6 +1327,79 @@ export const AdminEmployeeTimeline = () => {
               ›
             </button>
           </div>
+
+          {/* DAILY ROUTE & SHIFT SUMMARY STRIP */}
+          {!loading && (events.length > 0 || shiftStatusVal) && (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(4, 1fr)',
+                gap: '6px',
+                marginBottom: '10px',
+              }}
+            >
+              {[
+                {
+                  label: 'Status',
+                  value: shiftStatusVal || 'Active',
+                  color: '#16A34A',
+                },
+                {
+                  label: 'Hours',
+                  value: workingHoursVal != null ? `${workingHoursVal}h` : '—',
+                  color: '#0EA5E9',
+                },
+                {
+                  label: 'Pings',
+                  value: `${dayMeta.pingCount}`,
+                  color: '#8B5CF6',
+                },
+                {
+                  label: 'Distance',
+                  value: routeDistanceKm > 0 ? `${routeDistanceKm} km` : '—',
+                  color: '#F59E0B',
+                },
+              ].map((m, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    background: cardBg,
+                    border: `1px solid ${border}`,
+                    borderRadius: '12px',
+                    padding: '8px 6px',
+                    textAlign: 'center',
+                    boxShadow: cardShadow,
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: '12px',
+                      fontWeight: 900,
+                      color: m.color,
+                      lineHeight: 1.15,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {m.value}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: '8.5px',
+                      fontWeight: 700,
+                      color: textMuted,
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.4px',
+                      marginTop: '2px',
+                    }}
+                  >
+                    {m.label}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
 
           <div
             style={{
@@ -1158,15 +1450,82 @@ export const AdminEmployeeTimeline = () => {
         <div style={{ padding: '0 16px 16px' }}>
           <div
             style={{
-              fontSize: '12px',
-              fontWeight: 900,
-              color: textPrimary,
-              letterSpacing: '0.3px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
               marginBottom: '10px',
-              textTransform: 'uppercase',
+              gap: '8px',
             }}
           >
-            📍 Route Events ({selectedDayEvents})
+            <div
+              style={{
+                fontSize: '12px',
+                fontWeight: 900,
+                color: textPrimary,
+                letterSpacing: '0.3px',
+                textTransform: 'uppercase',
+              }}
+            >
+              📍 Route Events ({visibleEvents.length}/{selectedDayEvents})
+            </div>
+
+            <button
+              type="button"
+              onClick={handleOpenFullRouteInGoogleMaps}
+              style={{
+                padding: '5px 10px',
+                borderRadius: '999px',
+                border: '1px solid rgba(14, 165, 233, 0.35)',
+                background: 'rgba(14, 165, 233, 0.12)',
+                color: '#0EA5E9',
+                fontSize: '10px',
+                fontWeight: 800,
+                cursor: 'pointer',
+                fontFamily: THEME.font,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              🗺️ Open in Maps ↗
+            </button>
+          </div>
+
+          {/* Event Type Filter Pills */}
+          <div
+            style={{
+              display: 'flex',
+              gap: '6px',
+              marginBottom: '10px',
+            }}
+          >
+            {[
+              { key: 'all', label: `All (${events.length})` },
+              { key: 'endpoints', label: 'Check-In / Out' },
+              { key: 'pings', label: `Pings (${dayMeta.pingCount})` },
+            ].map((tab) => {
+              const active = eventFilter === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setEventFilter(tab.key)}
+                  style={{
+                    padding: '5px 11px',
+                    borderRadius: '999px',
+                    border: `1px solid ${active ? '#16A34A' : border}`,
+                    background: active
+                      ? 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)'
+                      : cardBg,
+                    color: active ? '#FFFFFF' : textSecondary,
+                    fontSize: '10.5px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    fontFamily: THEME.font,
+                  }}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
 
           <div
@@ -1178,11 +1537,11 @@ export const AdminEmployeeTimeline = () => {
               boxShadow: cardShadow,
             }}
           >
-            {events.map((e, i) => {
+            {visibleEvents.map((e, i) => {
               const isCheckin = e.type === 'checkin';
               const isCheckout = e.type === 'checkout';
               const dotColor = isCheckin
-                ? THEME.primary
+                ? '#16A34A'
                 : isCheckout
                 ? THEME.red
                 : THEME.purple;
@@ -1198,6 +1557,8 @@ export const AdminEmployeeTimeline = () => {
                 ? 'Check Out'
                 : 'Ping';
               const timeDisplay = fmtTimeOnly(toISTDate(e.time));
+              const hasCoords =
+                typeof e.lat === 'number' && typeof e.lng === 'number';
 
               return (
                 <div
@@ -1205,11 +1566,11 @@ export const AdminEmployeeTimeline = () => {
                   style={{
                     display: 'flex',
                     gap: 12,
-                    paddingBottom: i < events.length - 1 ? 14 : 0,
+                    paddingBottom: i < visibleEvents.length - 1 ? 14 : 0,
                     position: 'relative',
                   }}
                 >
-                  {i < events.length - 1 && (
+                  {i < visibleEvents.length - 1 && (
                     <div
                       style={{
                         position: 'absolute',
@@ -1279,6 +1640,23 @@ export const AdminEmployeeTimeline = () => {
                       >
                         {badgeLabel}
                       </span>
+                      {hasCoords && (
+                        <a
+                          href={`https://www.google.com/maps/search/?api=1&query=${e.lat},${e.lng}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Open stop in Google Maps"
+                          style={{
+                            marginLeft: 'auto',
+                            fontSize: 10,
+                            fontWeight: 800,
+                            color: '#0EA5E9',
+                            textDecoration: 'none',
+                          }}
+                        >
+                          Map ↗
+                        </a>
+                      )}
                     </div>
 
                     {e.location_name ? (

@@ -1,12 +1,13 @@
 // src/pages/employee/Leave.jsx
 //
-// Vision Earth HRMS — Premium Leave Management
-// ✅ Monthly Accrual (2.5 days/month) with Carry-Forward
-// ✅ Unpaid (LOP) auto-calculated if balance goes negative
-// ✅ Edit + Revoke + Cancel Revoke with admin-approval flow
+// Vision Earth HRMS — Executive Leave Management
+//
+// ✅ VEC Logo-Harmonized Botanical Ivory & Forest-Emerald Hero Header
+// ✅ Harmonized Dark Slate/Navy theme (#0F172A / #1E293B)
+// ✅ Monthly Accrual (2.5 days/month) with Carry-Forward preserved untouched
+// ✅ Edit + Revoke + Cancel Revoke with admin-approval flow preserved untouched
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -20,7 +21,6 @@ import BottomNavigation from '../../components/BottomNavigation';
 import { THEME, isDark } from '../../utils/designTokens';
 
 export const Leave = () => {
-  const navigate = useNavigate();
   const { theme, toggleDark } = useTheme();
   const { user } = useAuth();
   const dark = isDark(theme);
@@ -41,21 +41,26 @@ export const Leave = () => {
   });
 
   const leaveTypes = [
-    { code: 'CL', label: 'Casual Leave', full: 'Casual Leave', color: '#3B82F6', bg: '#EFF6FF' },
+    { code: 'CL', label: 'Casual Leave', full: 'Casual Leave', color: '#0EA5E9', bg: '#F0F9FF' },
     { code: 'SL', label: 'Sick Leave', full: 'Sick Leave', color: '#EF4444', bg: '#FEF2F2' },
-    { code: 'PL', label: 'Privilege Leave', full: 'Earned Leave', color: '#10B981', bg: '#ECFDF5' },
+    { code: 'PL', label: 'Privilege Leave', full: 'Earned Leave', color: '#16A34A', bg: '#F0FDF4' },
     { code: 'ML', label: 'Maternity Leave', full: 'Maternity Leave', color: '#8B5CF6', bg: '#F5F3FF' },
     { code: 'UL', label: 'Unpaid Leave', full: 'Unpaid Leave', color: '#F59E0B', bg: '#FFFBEB' },
   ];
 
-  // Theme helpers
-  const pageBg = dark ? THEME.dark.bg : THEME.greenBg;
-  const cardBg = dark ? THEME.dark.card : THEME.cardBg;
-  const textPrimary = dark ? THEME.dark.text : THEME.text;
-  const textSecondary = dark ? THEME.dark.textSecondary : THEME.textSecondary;
-  const textMuted = dark ? THEME.dark.textMuted : THEME.textMuted;
-  const border = dark ? THEME.dark.border : THEME.border;
-  const cardShadow = dark ? THEME.shadowDarkSm : THEME.shadowSm;
+  // Harmonized Slate/Navy Dark Theme Colors
+  const pageBg = dark ? '#0F172A' : '#F3F6F5';
+  const cardBg = dark ? '#1E293B' : '#FFFFFF';
+  const surfaceBg = dark ? '#0F172A' : '#F8FAFC';
+  const pillTrackBg = dark ? '#1E293B' : '#E2E8F0';
+  const pillActiveBg = dark ? '#334155' : '#FFFFFF';
+  const textPrimary = dark ? '#F8FAFC' : '#0F172A';
+  const textSecondary = dark ? '#CBD5E1' : '#475569';
+  const textMuted = dark ? '#94A3B8' : '#64748B';
+  const border = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.07)';
+  const cardShadow = dark
+    ? '0 8px 24px rgba(2, 6, 23, 0.45)'
+    : '0 4px 20px rgba(15, 23, 42, 0.04)';
 
   // ============================================
   // FETCH LEAVES
@@ -81,10 +86,11 @@ export const Leave = () => {
 
   useEffect(() => {
     if (user?.id) fetchLeaves();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
   // ============================================
-  // ➕ MONTHLY LEAVE BALANCE CALCULATION (CARRY FORWARD)
+  // MONTHLY LEAVE BALANCE CALCULATION (CARRY FORWARD)
   // ============================================
   const leaveBalance = useMemo(() => {
     const now = new Date();
@@ -95,18 +101,13 @@ export const Leave = () => {
       now.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', year: 'numeric' })
     );
 
-    // Calculate how many months have passed in the current year
-    // (Assuming accrual starts from January. If they joined mid-year, adjust this logic based on date_of_joining)
-    let monthsAccrued = currentMonth;
-
-    // Total leaves accrued so far this year (2.5 per month)
+    const monthsAccrued = currentMonth;
     const totalAccrued = monthsAccrued * 2.5;
 
-    // Calculate how many leaves the employee has already taken in the CURRENT YEAR
     let usedLeaves = 0;
     leaves.forEach((leave) => {
-      const leaveYear = leave.leave_start_date 
-        ? leave.leave_start_date.split('-')[0] 
+      const leaveYear = leave.leave_start_date
+        ? leave.leave_start_date.split('-')[0]
         : null;
 
       if (leaveYear === currentYear.toString()) {
@@ -117,7 +118,6 @@ export const Leave = () => {
             if (!isNaN(from.getTime()) && !isNaN(to.getTime())) {
               const diffDays = Math.round((to - from) / (1000 * 60 * 60 * 24));
               const days = Math.max(0, diffDays + 1);
-              // Only count Paid Leaves (exclude Unpaid Leave 'UL')
               if (leave.leave_type !== 'Unpaid Leave') {
                 usedLeaves += days;
               }
@@ -386,7 +386,7 @@ export const Leave = () => {
         (t) =>
           t.full.toLowerCase() === (type || '').toLowerCase() ||
           t.label.toLowerCase() === (type || '').toLowerCase()
-      ) || { color: THEME.primary, bg: THEME.primarySoft, code: 'LV', label: 'Leave' }
+      ) || { color: '#16A34A', bg: '#F0FDF4', code: 'LV', label: 'Leave' }
     );
   };
 
@@ -449,41 +449,64 @@ export const Leave = () => {
         fontFamily: THEME.font,
       }}
     >
-      {/* HEADER */}
-      <div style={{ padding: '16px 16px 8px' }}>
+      {/* ============================================
+          VEC LOGO-HARMONIZED BOTANICAL IVORY & FOREST HERO HEADER
+         ============================================ */}
+      <div style={{ padding: '14px 16px 14px' }}>
         <div
           style={{
             background: dark
-              ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)'
-              : 'linear-gradient(135deg, #FFFFFF 0%, #F0FDF4 100%)',
-            borderRadius: THEME.radius2xl,
-            padding: '22px 20px 20px',
-            boxShadow: dark ? THEME.shadowDark : THEME.shadowLg,
-            border: `1px solid ${dark ? 'rgba(255,255,255,0.05)' : '#E6F5EE'}`,
+              ? 'linear-gradient(145deg, #1E293B 0%, #143326 65%, #1A4231 100%)'
+              : 'linear-gradient(145deg, #FFFFFF 0%, #F4FBF6 55%, #E6F7EC 100%)',
+            borderRadius: '26px',
+            padding: '20px 20px 18px',
+            boxShadow: dark
+              ? '0 16px 36px rgba(2, 6, 23, 0.55)'
+              : '0 14px 32px rgba(22, 101, 52, 0.11)',
+            border: dark
+              ? '1px solid rgba(134, 239, 172, 0.22)'
+              : '1.5px solid #BBF7D0',
             position: 'relative',
             overflow: 'hidden',
           }}
         >
+          {/* Top Lime-to-Forest Signature Accent Bar */}
           <div
             style={{
               position: 'absolute',
-              top: -60,
-              right: -60,
-              width: '160px',
-              height: '160px',
-              borderRadius: '50%',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: '4px',
               background:
-                'radial-gradient(circle, rgba(16,185,129,0.15) 0%, transparent 70%)',
+                'linear-gradient(90deg, #65A30D 0%, #22C55E 50%, #15803D 100%)',
               pointerEvents: 'none',
             }}
           />
 
+          {/* Subtle Leaf-Green Corner Glow */}
+          <div
+            style={{
+              position: 'absolute',
+              top: -55,
+              right: -45,
+              width: '175px',
+              height: '175px',
+              borderRadius: '50%',
+              background: dark
+                ? 'radial-gradient(circle, rgba(74, 222, 128, 0.14) 0%, transparent 70%)'
+                : 'radial-gradient(circle, rgba(34, 197, 94, 0.15) 0%, transparent 70%)',
+              pointerEvents: 'none',
+            }}
+          />
+
+          {/* Top Brand Row */}
           <div
             style={{
               display: 'flex',
               justifyContent: 'space-between',
-              alignItems: 'flex-start',
-              marginBottom: '16px',
+              alignItems: 'center',
+              marginBottom: '14px',
               position: 'relative',
               zIndex: 1,
             }}
@@ -491,97 +514,136 @@ export const Leave = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
               <div
                 style={{
-                  width: '52px',
-                  height: '52px',
-                  borderRadius: THEME.radiusMd,
-                  background: dark ? '#0F172A' : '#FFFFFF',
+                  width: '48px',
+                  height: '48px',
+                  borderRadius: '15px',
+                  background: '#FFFFFF',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  boxShadow: '0 4px 12px rgba(16,185,129,0.15)',
-                  border: '1px solid #D1FAE5',
+                  boxShadow: dark
+                    ? '0 4px 14px rgba(0, 0, 0, 0.35)'
+                    : '0 6px 16px rgba(22, 101, 52, 0.12)',
+                  border: dark
+                    ? '1px solid rgba(134, 239, 172, 0.3)'
+                    : '1.5px solid #DCFCE7',
                   overflow: 'hidden',
+                  flexShrink: 0,
                 }}
               >
                 <img
                   src="/vision-earth-logo.png"
                   alt="Vision Earth"
-                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                  style={{ width: '90%', height: '90%', objectFit: 'contain' }}
                 />
               </div>
               <div>
                 <div
                   style={{
-                    fontSize: '16px',
-                    fontWeight: 800,
-                    color: textPrimary,
+                    fontSize: '15px',
+                    fontWeight: 900,
+                    color: dark ? '#F8FAFC' : '#14532D',
                     letterSpacing: '0.5px',
-                    lineHeight: 1.1,
+                    lineHeight: 1.15,
                   }}
                 >
-                  LEAVE
+                  LEAVE PORTAL
                 </div>
                 <div
                   style={{
-                    fontSize: '10px',
-                    fontWeight: 700,
-                    color: THEME.primary,
-                    letterSpacing: '3px',
+                    fontSize: '9.5px',
+                    fontWeight: 800,
+                    color: dark ? '#4ADE80' : '#16A34A',
+                    letterSpacing: '2.3px',
                     marginTop: '3px',
                   }}
                 >
-                  MANAGEMENT
+                  TIME OFF & BALANCE
                 </div>
               </div>
             </div>
 
             <button
+              type="button"
               onClick={toggleDark}
+              aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
               style={{
-                width: '40px',
-                height: '40px',
-                borderRadius: '50%',
-                border: 'none',
+                width: '38px',
+                height: '38px',
+                borderRadius: '12px',
+                border: `1px solid ${
+                  dark ? 'rgba(148, 163, 184, 0.25)' : '#FDE68A'
+                }`,
                 background: dark
-                  ? 'rgba(255,255,255,0.08)'
-                  : 'linear-gradient(135deg, #FEF3C7, #FDE68A)',
-                fontSize: '16px',
+                  ? 'rgba(255, 255, 255, 0.08)'
+                  : 'linear-gradient(135deg, #FEF9C3, #FEF08A)',
+                fontSize: '15px',
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                boxShadow: '0 4px 12px rgba(245,158,11,0.2)',
               }}
             >
               {dark ? '☀️' : '🌙'}
             </button>
           </div>
 
+          {/* Bottom Subtitle & Available Balance Pill */}
           <div
             style={{
-              fontSize: '11px',
-              color: textMuted,
-              letterSpacing: '0.8px',
-              fontWeight: 500,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+              padding: '8px 12px',
+              background: dark
+                ? 'rgba(15, 23, 42, 0.45)'
+                : 'rgba(220, 252, 231, 0.65)',
+              borderRadius: '12px',
+              border: dark
+                ? '1px solid rgba(74, 222, 128, 0.18)'
+                : '1px solid #BBF7D0',
               position: 'relative',
               zIndex: 1,
             }}
           >
-            📅 Apply and track your leave requests
+            <span
+              style={{
+                fontSize: '11px',
+                color: dark ? '#BBF7D0' : '#14532D',
+                fontWeight: 600,
+              }}
+            >
+              📅 Apply and track your leave requests
+            </span>
+            <span
+              style={{
+                fontSize: '10px',
+                fontWeight: 800,
+                color: dark ? '#4ADE80' : '#15803D',
+                background: dark ? 'rgba(15, 23, 42, 0.55)' : '#FFFFFF',
+                padding: '3px 9px',
+                borderRadius: '999px',
+                border: dark
+                  ? '1px solid rgba(74, 222, 128, 0.25)'
+                  : '1px solid #BBF7D0',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {leaveBalance.availableBalance.toFixed(1)}d Left
+            </span>
           </div>
         </div>
       </div>
 
-      {/* ➕ LEAVE BALANCE CARD */}
-      <div style={{ padding: '0 16px 12px' }}>
+      {/* LEAVE BALANCE CARD */}
+      <div style={{ padding: '0 16px 14px' }}>
         <div
           style={{
-            background: dark
-              ? 'linear-gradient(135deg, rgba(16,185,129,0.1), rgba(5,150,105,0.05))'
-              : 'linear-gradient(135deg, #ECFDF5, #D1FAE5)',
-            borderRadius: THEME.radiusLg,
+            background: cardBg,
+            borderRadius: '20px',
             padding: '16px',
-            border: `1px solid ${dark ? 'rgba(16,185,129,0.2)' : '#A7F3D0'}`,
+            border: `1px solid ${border}`,
             boxShadow: cardShadow,
             position: 'relative',
             overflow: 'hidden',
@@ -599,14 +661,14 @@ export const Leave = () => {
           >
             🌴
           </div>
-          
+
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
             <div
               style={{
                 width: '32px',
                 height: '32px',
                 borderRadius: '10px',
-                background: THEME.primary + '20',
+                background: 'rgba(22, 163, 74, 0.14)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -627,11 +689,28 @@ export const Leave = () => {
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
             <div>
-              <div style={{ fontSize: '11px', color: textMuted, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+              <div
+                style={{
+                  fontSize: '11px',
+                  color: textMuted,
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.5px',
+                }}
+              >
                 Available
               </div>
-              <div style={{ fontSize: '28px', fontWeight: 900, color: THEME.primary, lineHeight: 1.1, marginTop: '2px' }}>
-                {leaveBalance.availableBalance.toFixed(1)} <span style={{ fontSize: '14px', fontWeight: 700 }}>days</span>
+              <div
+                style={{
+                  fontSize: '28px',
+                  fontWeight: 900,
+                  color: '#16A34A',
+                  lineHeight: 1.1,
+                  marginTop: '2px',
+                }}
+              >
+                {leaveBalance.availableBalance.toFixed(1)}{' '}
+                <span style={{ fontSize: '14px', fontWeight: 700 }}>days</span>
               </div>
             </div>
             <div style={{ textAlign: 'right', fontSize: '11px', color: textSecondary, fontWeight: 600 }}>
@@ -643,10 +722,17 @@ export const Leave = () => {
               </div>
             </div>
           </div>
-          
-          {/* ✅ UPDATED: Dark text and clear explanation of Carry Forward */}
-          <div style={{ marginTop: '12px', fontSize: '11px', color: textPrimary, fontWeight: 500, lineHeight: 1.4 }}>
-            * 2.5 days accrued per month. Unused days carry forward. Excludes Sundays & Holidays.
+
+          <div
+            style={{
+              marginTop: '12px',
+              fontSize: '11px',
+              color: textSecondary,
+              fontWeight: 500,
+              lineHeight: 1.4,
+            }}
+          >
+            - 2.5 days accrued per month. Unused days carry forward. Excludes Sundays & Holidays.
           </div>
         </div>
       </div>
@@ -658,9 +744,9 @@ export const Leave = () => {
             display: 'flex',
             gap: '4px',
             padding: '4px',
-            background: dark ? 'rgba(255,255,255,0.03)' : '#F1F5F9',
+            background: pillTrackBg,
             borderRadius: THEME.radiusPill,
-            border: `1px solid ${dark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)'}`,
+            border: `1px solid ${border}`,
           }}
         >
           {[
@@ -680,17 +766,13 @@ export const Leave = () => {
                   padding: '10px 6px',
                   borderRadius: THEME.radiusPill,
                   border: 'none',
-                  background: active
-                    ? dark
-                      ? '#1E293B'
-                      : '#FFFFFF'
-                    : 'transparent',
-                  color: active ? THEME.primary : textSecondary,
+                  background: active ? pillActiveBg : 'transparent',
+                  color: active ? '#16A34A' : textSecondary,
                   fontWeight: active ? 800 : 600,
                   fontSize: '12px',
                   cursor: 'pointer',
                   transition: 'all 0.2s ease',
-                  boxShadow: active ? '0 2px 6px rgba(0,0,0,0.06)' : 'none',
+                  boxShadow: active ? '0 2px 6px rgba(0,0,0,0.12)' : 'none',
                   fontFamily: THEME.font,
                   display: 'flex',
                   alignItems: 'center',
@@ -724,13 +806,13 @@ export const Leave = () => {
       {/* TAB: APPLY */}
       {activeTab === 'apply' && (
         <div style={{ padding: '0 16px 16px' }}>
-          {/* ✅ Reminder banner */}
+          {/* Reminder banner */}
           <div
             style={{
               padding: '12px 14px',
               marginBottom: '12px',
               borderRadius: THEME.radiusMd,
-              background: dark ? 'rgba(59,130,246,0.1)' : '#EFF6FF',
+              background: dark ? 'rgba(59,130,246,0.12)' : '#EFF6FF',
               border: `1px solid ${dark ? 'rgba(59,130,246,0.3)' : '#BFDBFE'}`,
               display: 'flex',
               alignItems: 'flex-start',
@@ -768,10 +850,10 @@ export const Leave = () => {
             style={{
               background: editingLeaveId
                 ? dark
-                  ? 'linear-gradient(135deg, rgba(245,158,11,0.1), rgba(245,158,11,0.05))'
+                  ? 'linear-gradient(135deg, rgba(245,158,11,0.12), rgba(245,158,11,0.06))'
                   : 'linear-gradient(135deg, #FEF3C7, #FDE68A)'
                 : dark
-                ? 'linear-gradient(135deg, rgba(59,130,246,0.1), rgba(59,130,246,0.05))'
+                ? 'linear-gradient(135deg, rgba(59,130,246,0.12), rgba(59,130,246,0.06))'
                 : 'linear-gradient(135deg, #EFF6FF, #DBEAFE)',
               borderRadius: THEME.radiusLg,
               padding: '14px 16px',
@@ -785,7 +867,7 @@ export const Leave = () => {
                     ? 'rgba(245,158,11,0.3)'
                     : '#FBBF24'
                   : dark
-                  ? 'rgba(59,130,246,0.2)'
+                  ? 'rgba(59,130,246,0.22)'
                   : '#BFDBFE'
               }`,
             }}
@@ -983,9 +1065,9 @@ export const Leave = () => {
           <div
             style={{
               padding: '12px 16px',
-              background: dark ? 'rgba(16,185,129,0.08)' : THEME.primarySoft,
+              background: dark ? 'rgba(22, 163, 74, 0.12)' : '#F0FDF4',
               borderRadius: THEME.radiusMd,
-              border: `1px solid ${THEME.primary}30`,
+              border: '1px solid rgba(22, 163, 74, 0.3)',
               marginBottom: '14px',
               display: 'flex',
               justifyContent: 'space-between',
@@ -1005,7 +1087,7 @@ export const Leave = () => {
               style={{
                 fontSize: '18px',
                 fontWeight: 800,
-                color: THEME.primary,
+                color: '#16A34A',
               }}
             >
               {calculateDays()}
@@ -1061,10 +1143,10 @@ export const Leave = () => {
               borderRadius: THEME.radiusMd,
               border: 'none',
               background: submitting
-                ? '#94A3B8'
+                ? '#64748B'
                 : editingWasApproved
                 ? `linear-gradient(135deg, ${THEME.amber}, #D97706)`
-                : `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                : 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
               color: '#FFFFFF',
               fontWeight: 800,
               fontSize: '14px',
@@ -1073,7 +1155,7 @@ export const Leave = () => {
                 ? 'none'
                 : editingWasApproved
                 ? '0 4px 14px rgba(245,158,11,0.4)'
-                : THEME.shadowGreen,
+                : '0 4px 14px rgba(22, 163, 74, 0.35)',
               fontFamily: THEME.font,
               display: 'flex',
               alignItems: 'center',
@@ -1141,10 +1223,10 @@ export const Leave = () => {
                   key={type.code}
                   style={{
                     padding: '10px 12px',
-                    background: dark ? '#1E293B' : type.bg,
+                    background: dark ? cardBg : type.bg,
                     borderRadius: THEME.radiusMd,
                     border: `1px solid ${
-                      dark ? 'rgba(255,255,255,0.05)' : type.color + '30'
+                      dark ? border : type.color + '30'
                     }`,
                     display: 'flex',
                     alignItems: 'center',
@@ -1221,7 +1303,7 @@ export const Leave = () => {
                   count: leaves.filter(
                     (l) => l.status === 'Approved' || l.status === 'approved'
                   ).length,
-                  color: THEME.primary,
+                  color: '#16A34A',
                 },
                 {
                   key: 'rejected',
@@ -1294,8 +1376,8 @@ export const Leave = () => {
                   ? "Tap 'Apply Leave' to submit your first request"
                   : 'Try changing the filter'
               }
-              dark={dark}
               cardBg={cardBg}
+              border={border}
               textSecondary={textSecondary}
               textMuted={textMuted}
             />
@@ -1305,13 +1387,11 @@ export const Leave = () => {
               const statusLabel = getStatusLabel(leave.status);
               const typeStyle = getLeaveTypeStyle(leave.leave_type);
 
-              // Hide Edit/Revoke if the leave has already ended (IST)
               const todayIST = new Date().toLocaleDateString('en-CA', {
                 timeZone: 'Asia/Kolkata',
               });
-              const leaveEndDate = leave.leave_end_date; // "YYYY-MM-DD"
-              const isPastLeave =
-                !!leaveEndDate && leaveEndDate < todayIST;
+              const leaveEndDate = leave.leave_end_date;
+              const isPastLeave = !!leaveEndDate && leaveEndDate < todayIST;
 
               const canEdit =
                 (leave.status === 'Pending' ||
@@ -1422,7 +1502,7 @@ export const Leave = () => {
                       alignItems: 'center',
                       gap: '10px',
                       padding: '12px 14px',
-                      background: dark ? '#0F172A' : '#F8FAFC',
+                      background: surfaceBg,
                       borderRadius: THEME.radiusMd,
                       border: `1px solid ${border}`,
                     }}
@@ -1491,7 +1571,7 @@ export const Leave = () => {
                         fontSize: '12px',
                         color: textSecondary,
                         padding: '10px 12px',
-                        background: dark ? '#0F172A' : '#F8FAFC',
+                        background: surfaceBg,
                         borderRadius: '10px',
                         marginTop: '10px',
                         border: `1px solid ${border}`,
@@ -1547,9 +1627,9 @@ export const Leave = () => {
                           padding: '10px',
                           marginTop: '10px',
                           borderRadius: THEME.radiusMd,
-                          border: `1px solid ${THEME.primary}30`,
-                          background: THEME.primary + '10',
-                          color: THEME.primary,
+                          border: '1px solid rgba(22, 163, 74, 0.3)',
+                          background: 'rgba(22, 163, 74, 0.1)',
+                          color: '#16A34A',
                           fontWeight: 800,
                           fontSize: '12px',
                           cursor: submitting ? 'not-allowed' : 'pointer',
@@ -1583,9 +1663,9 @@ export const Leave = () => {
                           flex: 1,
                           padding: '10px',
                           borderRadius: THEME.radiusMd,
-                          border: `1px solid ${THEME.primary}30`,
-                          background: THEME.primary + '10',
-                          color: THEME.primary,
+                          border: '1px solid rgba(22, 163, 74, 0.3)',
+                          background: 'rgba(22, 163, 74, 0.1)',
+                          color: '#16A34A',
                           fontWeight: 800,
                           fontSize: '12px',
                           cursor: submitting ? 'not-allowed' : 'pointer',
@@ -1645,8 +1725,8 @@ const EmptyState = ({
   icon,
   text,
   subtitle,
-  dark,
   cardBg,
+  border,
   textSecondary,
   textMuted,
 }) => (
@@ -1656,7 +1736,7 @@ const EmptyState = ({
       textAlign: 'center',
       background: cardBg,
       borderRadius: THEME.radiusLg,
-      border: `1px solid ${dark ? 'rgba(255,255,255,0.05)' : THEME.border}`,
+      border: `1px solid ${border}`,
     }}
   >
     <div style={{ fontSize: '44px', marginBottom: '12px' }}>{icon}</div>
@@ -1676,7 +1756,7 @@ const EmptyState = ({
           fontSize: '12px',
           color: textMuted,
           marginTop: '6px',
-          margin: 0,
+          marginBottom: 0,
         }}
       >
         {subtitle}

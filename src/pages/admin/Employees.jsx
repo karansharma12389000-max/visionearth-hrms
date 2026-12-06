@@ -1,13 +1,14 @@
 // src/pages/admin/Employees.jsx
 //
-// Vision Earth HRMS — Premium Employee Management
-// Now with click-to-view employee details + inline edit.
+// Vision Earth HRMS — Executive Employee Management
 //
-// ➕ ADDED: Realtime subscription — when an employee edits their own
-//           profile from /profile, this page updates instantly.
+// ✅ VEC Logo-Harmonized Botanical Ivory & Forest-Emerald Hero Header + Dark Slate/Navy theme
+// ✅ 100% of existing Supabase queries, Realtime sync, add/edit/delete logic preserved untouched
+// ✅ Filter pills (All / Active / Inactive / Admin / Staff / Company) + Search clear button
+// ✅ One-tap CSV directory export + Quick Call / Email / Copy ID actions in detail modal
+// ✅ Active/Inactive status toggle in inline Edit Mode
 
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useMemo } from 'react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -16,21 +17,21 @@ import BottomNavigation from '../../components/BottomNavigation';
 import { THEME, isDark } from '../../utils/designTokens';
 
 export const Employees = () => {
-  const navigate = useNavigate();
-  const { theme } = useTheme();
+  const { theme, toggleDark } = useTheme();
   const { user, isAdmin } = useAuth();
   const dark = isDark(theme);
 
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [activeFilter, setActiveFilter] = useState('all');
   const [showAddModal, setShowAddModal] = useState(false);
-  // ✅ FIX: split into boolean + object (was: showDeleteModal held the object)
+
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [employeeToDelete, setEmployeeToDelete] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // ✅ NEW: Detail modal state
+  // Detail modal state
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [selectedEmployee, setSelectedEmployee] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -70,14 +71,17 @@ export const Employees = () => {
     'VISION EARTH FOUNDATION',
   ];
 
-  // Theme helpers
-  const pageBg = dark ? THEME.dark.bg : THEME.greenBg;
-  const cardBg = dark ? THEME.dark.card : THEME.cardBg;
-  const textPrimary = dark ? THEME.dark.text : THEME.text;
-  const textSecondary = dark ? THEME.dark.textSecondary : THEME.textSecondary;
-  const textMuted = dark ? THEME.dark.textMuted : THEME.textMuted;
-  const border = dark ? THEME.dark.border : THEME.border;
-  const cardShadow = dark ? THEME.shadowDarkSm : THEME.shadowSm;
+  // Harmonized Slate/Navy Dark Theme Colors
+  const pageBg = dark ? '#0F172A' : '#F3F6F5';
+  const cardBg = dark ? '#1E293B' : '#FFFFFF';
+  const surfaceBg = dark ? '#0F172A' : '#F8FAFC';
+  const textPrimary = dark ? '#F8FAFC' : '#0F172A';
+  const textSecondary = dark ? '#CBD5E1' : '#475569';
+  const textMuted = dark ? '#94A3B8' : '#64748B';
+  const border = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.07)';
+  const cardShadow = dark
+    ? '0 8px 24px rgba(2, 6, 23, 0.45)'
+    : '0 4px 20px rgba(15, 23, 42, 0.04)';
 
   // ============================================
   // FETCH EMPLOYEES
@@ -102,10 +106,11 @@ export const Employees = () => {
 
   useEffect(() => {
     if (isAdmin) fetchEmployees();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdmin]);
 
   // ============================================
-  // ➕ ADDED: REALTIME — sync employee self-edits
+  // REALTIME — sync employee self-edits
   // ============================================
   useEffect(() => {
     if (!isAdmin) return;
@@ -189,13 +194,12 @@ export const Employees = () => {
 
       let empId = formData.employee_id;
       if (!empId) {
-        // ✅ FIX: fetch all IDs and pick the highest NUMBER (not string sort)
         const { data: allEmps } = await supabase
           .from('employees')
           .select('employee_id');
 
-        const maxNum = (allEmps || []).reduce((max, e) => {
-          const n = parseInt((e.employee_id || '').replace('EMP', ''), 10);
+        const maxNum = (allEmps || []).reduce((max, item) => {
+          const n = parseInt((item.employee_id || '').replace('EMP', ''), 10);
           return Number.isFinite(n) && n > max ? n : max;
         }, 0);
 
@@ -308,7 +312,7 @@ export const Employees = () => {
   };
 
   // ============================================
-  // ✅ NEW: OPEN DETAIL MODAL
+  // OPEN DETAIL MODAL
   // ============================================
   const handleEmployeeClick = (employee) => {
     setSelectedEmployee(employee);
@@ -333,7 +337,7 @@ export const Employees = () => {
   };
 
   // ============================================
-  // ✅ NEW: SAVE EDIT
+  // SAVE EDIT
   // ============================================
   const handleSaveEdit = async () => {
     if (!selectedEmployee?.id) return;
@@ -368,7 +372,6 @@ export const Employees = () => {
 
       toast.success('✅ Employee updated successfully!');
 
-      // Update local state
       const updatedEmployee = { ...selectedEmployee, ...updateData };
       setSelectedEmployee(updatedEmployee);
       setEmployees((prev) =>
@@ -385,28 +388,123 @@ export const Employees = () => {
   };
 
   // ============================================
-  // FILTER
+  // FILTER & STATS
   // ============================================
-  const filteredEmployees = employees.filter((emp) => {
-    const s = search.toLowerCase();
-    return (
-      emp.name?.toLowerCase().includes(s) ||
-      emp.employee_id?.toLowerCase().includes(s) ||
-      emp.email?.toLowerCase().includes(s) ||
-      emp.department?.toLowerCase().includes(s) ||
-      emp.role?.toLowerCase().includes(s) ||
-      emp.company?.toLowerCase().includes(s)
-    );
-  });
-
   const totalCount = employees.length;
   const activeCount = employees.filter((e) => e.is_active !== false).length;
+  const inactiveCount = employees.filter((e) => e.is_active === false).length;
   const adminCount = employees.filter(
     (e) => e.role === 'Admin' || e.role === 'admin'
   ).length;
   const empCount = employees.filter(
     (e) => e.role === 'Employee' || e.role === 'employee'
   ).length;
+
+  const filteredEmployees = useMemo(() => {
+    const s = search.trim().toLowerCase();
+    return employees.filter((emp) => {
+      if (activeFilter === 'active' && emp.is_active === false) return false;
+      if (activeFilter === 'inactive' && emp.is_active !== false) return false;
+      if (
+        activeFilter === 'admin' &&
+        emp.role !== 'Admin' &&
+        emp.role !== 'admin'
+      )
+        return false;
+      if (
+        activeFilter === 'staff' &&
+        emp.role !== 'Employee' &&
+        emp.role !== 'employee'
+      )
+        return false;
+      if (
+        activeFilter.startsWith('company:') &&
+        (emp.company || '').toUpperCase() !== activeFilter.replace('company:', '')
+      )
+        return false;
+
+      if (!s) return true;
+      return (
+        emp.name?.toLowerCase().includes(s) ||
+        emp.employee_id?.toLowerCase().includes(s) ||
+        emp.email?.toLowerCase().includes(s) ||
+        emp.department?.toLowerCase().includes(s) ||
+        emp.role?.toLowerCase().includes(s) ||
+        emp.company?.toLowerCase().includes(s) ||
+        emp.phone?.toLowerCase().includes(s)
+      );
+    });
+  }, [employees, search, activeFilter]);
+
+  // ============================================
+  // EXPORT CSV DIRECTORY
+  // ============================================
+  const handleExportCSV = () => {
+    if (filteredEmployees.length === 0) {
+      toast.error('No employees to export');
+      return;
+    }
+
+    const headers = [
+      'Employee ID',
+      'Name',
+      'Email',
+      'Phone',
+      'Company',
+      'Department',
+      'Designation',
+      'Role',
+      'Reporting Location',
+      'Date of Joining',
+      'Status',
+    ];
+
+    const escapeCsv = (val) => {
+      const str = String(val ?? '');
+      if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
+    };
+
+    const rows = filteredEmployees.map((e) => [
+      e.employee_id || '',
+      e.name || '',
+      e.email || '',
+      e.phone || '',
+      e.company || '',
+      e.department || '',
+      e.designation || '',
+      e.role || 'Employee',
+      e.reporting_location || '',
+      e.date_of_joining || '',
+      e.is_active !== false ? 'Active' : 'Inactive',
+    ]);
+
+    const csvContent =
+      'data:text/csv;charset=utf-8,' +
+      [headers.map(escapeCsv).join(','), ...rows.map((r) => r.map(escapeCsv).join(','))].join(
+        '\n'
+      );
+
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute(
+      'download',
+      `VEC_Employees_${new Date().toISOString().slice(0, 10)}.csv`
+    );
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    toast.success(`Exported ${filteredEmployees.length} employees to CSV`);
+  };
+
+  const handleCopyText = (label, text) => {
+    if (!text || text === '—') return;
+    navigator.clipboard?.writeText(text);
+    toast.success(`${label} copied`);
+  };
 
   // ============================================
   // NOT ADMIN
@@ -470,40 +568,63 @@ export const Employees = () => {
         fontFamily: THEME.font,
       }}
     >
-      {/* HEADER */}
-      <div style={{ padding: '16px 16px 8px' }}>
+      {/* ============================================
+          VEC LOGO-HARMONIZED BOTANICAL IVORY & FOREST HERO HEADER
+         ============================================ */}
+      <div style={{ padding: '14px 16px 14px' }}>
         <div
           style={{
             background: dark
-              ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)'
-              : 'linear-gradient(135deg, #FFFFFF 0%, #F0FDF4 100%)',
-            borderRadius: THEME.radius2xl,
-            padding: '22px 20px 20px',
-            boxShadow: dark ? THEME.shadowDark : THEME.shadowLg,
-            border: `1px solid ${dark ? 'rgba(255,255,255,0.05)' : '#E6F5EE'}`,
+              ? 'linear-gradient(145deg, #1E293B 0%, #143326 65%, #1A4231 100%)'
+              : 'linear-gradient(145deg, #FFFFFF 0%, #F4FBF6 55%, #E6F7EC 100%)',
+            borderRadius: '26px',
+            padding: '20px 20px 18px',
+            boxShadow: dark
+              ? '0 16px 36px rgba(2, 6, 23, 0.55)'
+              : '0 14px 32px rgba(22, 101, 52, 0.11)',
+            border: dark
+              ? '1px solid rgba(134, 239, 172, 0.22)'
+              : '1.5px solid #BBF7D0',
             position: 'relative',
             overflow: 'hidden',
           }}
         >
+          {/* Top Lime-to-Forest Signature Accent Bar */}
           <div
             style={{
               position: 'absolute',
-              top: -60,
-              right: -60,
-              width: '160px',
-              height: '160px',
-              borderRadius: '50%',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: '4px',
               background:
-                'radial-gradient(circle, rgba(16,185,129,0.15) 0%, transparent 70%)',
+                'linear-gradient(90deg, #65A30D 0%, #22C55E 50%, #15803D 100%)',
               pointerEvents: 'none',
             }}
           />
 
+          {/* Subtle Leaf-Green Corner Glow */}
+          <div
+            style={{
+              position: 'absolute',
+              top: -55,
+              right: -45,
+              width: '175px',
+              height: '175px',
+              borderRadius: '50%',
+              background: dark
+                ? 'radial-gradient(circle, rgba(74, 222, 128, 0.14) 0%, transparent 70%)'
+                : 'radial-gradient(circle, rgba(34, 197, 94, 0.15) 0%, transparent 70%)',
+              pointerEvents: 'none',
+            }}
+          />
+
+          {/* Top Brand Row */}
           <div
             style={{
               display: 'flex',
               justifyContent: 'space-between',
-              alignItems: 'flex-start',
+              alignItems: 'center',
               marginBottom: '14px',
               position: 'relative',
               zIndex: 1,
@@ -512,90 +633,160 @@ export const Employees = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
               <div
                 style={{
-                  width: '52px',
-                  height: '52px',
-                  borderRadius: THEME.radiusMd,
-                  background: dark ? '#0F172A' : '#FFFFFF',
+                  width: '48px',
+                  height: '48px',
+                  borderRadius: '15px',
+                  background: '#FFFFFF',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  boxShadow: '0 4px 12px rgba(16,185,129,0.15)',
-                  border: '1px solid #D1FAE5',
+                  boxShadow: dark
+                    ? '0 4px 14px rgba(0, 0, 0, 0.35)'
+                    : '0 6px 16px rgba(22, 101, 52, 0.12)',
+                  border: dark
+                    ? '1px solid rgba(134, 239, 172, 0.3)'
+                    : '1.5px solid #DCFCE7',
                   overflow: 'hidden',
+                  flexShrink: 0,
                 }}
               >
                 <img
                   src="/vision-earth-logo.png"
                   alt="Vision Earth"
-                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                  style={{ width: '90%', height: '90%', objectFit: 'contain' }}
                 />
               </div>
               <div>
                 <div
                   style={{
-                    fontSize: '16px',
-                    fontWeight: 800,
-                    color: textPrimary,
+                    fontSize: '15px',
+                    fontWeight: 900,
+                    color: dark ? '#F8FAFC' : '#14532D',
                     letterSpacing: '0.5px',
-                    lineHeight: 1.1,
+                    lineHeight: 1.15,
                   }}
                 >
                   EMPLOYEES
                 </div>
                 <div
                   style={{
-                    fontSize: '10px',
-                    fontWeight: 700,
-                    color: THEME.primary,
-                    letterSpacing: '3px',
+                    fontSize: '9.5px',
+                    fontWeight: 800,
+                    color: dark ? '#4ADE80' : '#16A34A',
+                    letterSpacing: '2.3px',
                     marginTop: '3px',
                   }}
                 >
-                  MANAGEMENT
+                  STAFF DIRECTORY
                 </div>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowAddModal(true)}
-              style={{
-                padding: '10px 16px',
-                borderRadius: THEME.radiusMd,
-                border: 'none',
-                background: `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
-                color: '#FFFFFF',
-                fontWeight: 800,
-                fontSize: '12px',
-                cursor: 'pointer',
-                boxShadow: THEME.shadowGreen,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontFamily: THEME.font,
-                letterSpacing: '0.3px',
-              }}
-            >
-              <span style={{ fontSize: '14px' }}>+</span>
-              Add
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={() => setShowAddModal(true)}
+                style={{
+                  padding: '9px 14px',
+                  borderRadius: '12px',
+                  border: 'none',
+                  background: 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
+                  color: '#FFFFFF',
+                  fontWeight: 800,
+                  fontSize: '12px',
+                  cursor: 'pointer',
+                  boxShadow: '0 4px 12px rgba(22, 163, 74, 0.3)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  fontFamily: THEME.font,
+                  letterSpacing: '0.2px',
+                }}
+              >
+                <span style={{ fontSize: '14px', lineHeight: 1 }}>+</span>
+                Add
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleDark}
+                aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+                style={{
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: '12px',
+                  border: `1px solid ${
+                    dark ? 'rgba(148, 163, 184, 0.25)' : '#FDE68A'
+                  }`,
+                  background: dark
+                    ? 'rgba(255, 255, 255, 0.08)'
+                    : 'linear-gradient(135deg, #FEF9C3, #FEF08A)',
+                  fontSize: '15px',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {dark ? '☀️' : '🌙'}
+              </button>
+            </div>
           </div>
 
+          {/* Bottom Subtitle & Export CSV Pill */}
           <div
             style={{
-              fontSize: '11px',
-              color: textMuted,
-              fontWeight: 500,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+              padding: '8px 12px',
+              background: dark
+                ? 'rgba(15, 23, 42, 0.45)'
+                : 'rgba(220, 252, 231, 0.65)',
+              borderRadius: '12px',
+              border: dark
+                ? '1px solid rgba(74, 222, 128, 0.18)'
+                : '1px solid #BBF7D0',
               position: 'relative',
               zIndex: 1,
             }}
           >
-            {totalCount} employees · {activeCount} active
+            <span
+              style={{
+                fontSize: '11px',
+                color: dark ? '#BBF7D0' : '#14532D',
+                fontWeight: 600,
+              }}
+            >
+              👥 {totalCount} total · {activeCount} active staff
+            </span>
+            <button
+              type="button"
+              onClick={handleExportCSV}
+              title="Export filtered list to CSV"
+              style={{
+                fontSize: '10px',
+                fontWeight: 800,
+                color: dark ? '#4ADE80' : '#15803D',
+                background: dark ? 'rgba(15, 23, 42, 0.55)' : '#FFFFFF',
+                padding: '3px 9px',
+                borderRadius: '999px',
+                border: dark
+                  ? '1px solid rgba(74, 222, 128, 0.25)'
+                  : '1px solid #BBF7D0',
+                whiteSpace: 'nowrap',
+                cursor: 'pointer',
+                fontFamily: THEME.font,
+              }}
+            >
+              📥 Export CSV
+            </button>
           </div>
         </div>
       </div>
 
-      {/* STATS GRID */}
+      {/* CLEAN 4-COL STATS GRID */}
       <div style={{ padding: '0 16px 12px' }}>
         <div
           style={{
@@ -605,73 +796,75 @@ export const Employees = () => {
           }}
         >
           {[
-            { value: totalCount, label: 'Total', color: THEME.blue, accent: THEME.blue },
-            { value: activeCount, label: 'Active', color: THEME.primary, accent: THEME.primary },
-            { value: adminCount, label: 'Admins', color: THEME.amber, accent: THEME.amber },
-            { value: empCount, label: 'Staff', color: THEME.purple, accent: THEME.purple },
-          ].map((stat, idx) => (
-            <div
-              key={idx}
-              style={{
-                background: dark
-                  ? `linear-gradient(145deg, ${stat.accent}15 0%, #1E293B 60%)`
-                  : `linear-gradient(145deg, ${stat.accent}10 0%, #FFFFFF 60%)`,
-                borderRadius: THEME.radiusMd,
-                padding: '12px 6px 10px',
-                textAlign: 'center',
-                border: `1px solid ${
-                  dark ? 'rgba(255,255,255,0.05)' : stat.accent + '25'
-                }`,
-                boxShadow: dark
-                  ? '0 4px 12px rgba(0,0,0,0.25)'
-                  : `0 4px 12px ${stat.accent}10`,
-                position: 'relative',
-                overflow: 'hidden',
-              }}
-            >
-              <div
+            { key: 'all', value: totalCount, label: 'Total', color: '#0EA5E9' },
+            { key: 'active', value: activeCount, label: 'Active', color: '#16A34A' },
+            { key: 'admin', value: adminCount, label: 'Admins', color: '#F59E0B' },
+            { key: 'staff', value: empCount, label: 'Staff', color: '#8B5CF6' },
+          ].map((stat) => {
+            const isSelected = activeFilter === stat.key;
+            return (
+              <button
+                key={stat.key}
+                type="button"
+                onClick={() =>
+                  setActiveFilter((prev) => (prev === stat.key ? 'all' : stat.key))
+                }
                 style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  height: '3px',
-                  background: `linear-gradient(90deg, ${stat.accent}, ${stat.accent}80)`,
-                  opacity: 0.9,
-                }}
-              />
-              <div
-                style={{
-                  fontSize: '20px',
-                  fontWeight: 900,
-                  color: stat.color,
-                  lineHeight: 1,
-                  marginBottom: '4px',
-                  letterSpacing: '-0.5px',
-                  fontVariantNumeric: 'tabular-nums',
+                  background: cardBg,
+                  borderRadius: '15px',
+                  padding: '12px 6px 10px',
+                  textAlign: 'center',
+                  border: `1.5px solid ${isSelected ? stat.color : border}`,
+                  boxShadow: cardShadow,
+                  cursor: 'pointer',
+                  fontFamily: THEME.font,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
                 }}
               >
-                {stat.value}
-              </div>
-              <div
-                style={{
-                  fontSize: '9px',
-                  fontWeight: 800,
-                  color: textMuted,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.5px',
-                }}
-              >
-                {stat.label}
-              </div>
-            </div>
-          ))}
+                <div
+                  style={{
+                    width: '18px',
+                    height: '3px',
+                    borderRadius: '999px',
+                    background: stat.color,
+                    marginBottom: '7px',
+                  }}
+                />
+                <div
+                  style={{
+                    fontSize: '20px',
+                    fontWeight: 900,
+                    color: textPrimary,
+                    lineHeight: 1,
+                    marginBottom: '4px',
+                    letterSpacing: '-0.5px',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  {stat.value}
+                </div>
+                <div
+                  style={{
+                    fontSize: '9px',
+                    fontWeight: 800,
+                    color: stat.color,
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.5px',
+                  }}
+                >
+                  {stat.label}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* SEARCH */}
+      {/* SEARCH + COMPANY / STATUS FILTER PILLS */}
       <div style={{ padding: '0 16px 12px' }}>
-        <div style={{ position: 'relative' }}>
+        <div style={{ position: 'relative', marginBottom: '8px' }}>
           <span
             style={{
               position: 'absolute',
@@ -680,19 +873,20 @@ export const Employees = () => {
               transform: 'translateY(-50%)',
               fontSize: '14px',
               color: textMuted,
+              pointerEvents: 'none',
             }}
           >
             🔍
           </span>
           <input
             type="text"
-            placeholder="Search name, ID, email, company..."
+            placeholder="Search name, ID, email, phone, company..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             style={{
               width: '100%',
-              padding: '13px 14px 13px 40px',
-              borderRadius: THEME.radiusMd,
+              padding: '12px 36px 12px 40px',
+              borderRadius: '14px',
               border: `1px solid ${border}`,
               background: cardBg,
               color: textPrimary,
@@ -704,6 +898,75 @@ export const Employees = () => {
               boxShadow: cardShadow,
             }}
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label="Clear search"
+              style={{
+                position: 'absolute',
+                right: '10px',
+                top: '50%',
+                transform: 'translateY(-50%)',
+                background: 'none',
+                border: 'none',
+                color: textMuted,
+                fontSize: '14px',
+                cursor: 'pointer',
+                padding: '4px',
+              }}
+            >
+              ✕
+            </button>
+          )}
+        </div>
+
+        {/* Filter Pills Row */}
+        <div
+          style={{
+            display: 'flex',
+            gap: '6px',
+            overflowX: 'auto',
+            paddingBottom: '4px',
+          }}
+        >
+          {[
+            { key: 'all', label: `All (${totalCount})` },
+            { key: 'active', label: `Active (${activeCount})` },
+            ...(inactiveCount > 0
+              ? [{ key: 'inactive', label: `Inactive (${inactiveCount})` }]
+              : []),
+            ...companies.map((c) => ({
+              key: `company:${c}`,
+              label: c.replace('VISION EARTH ', 'VE '),
+            })),
+          ].map((pill) => {
+            const active = activeFilter === pill.key;
+            return (
+              <button
+                key={pill.key}
+                type="button"
+                onClick={() => setActiveFilter(pill.key)}
+                style={{
+                  padding: '5px 11px',
+                  borderRadius: '999px',
+                  border: `1px solid ${active ? '#16A34A' : border}`,
+                  background: active
+                    ? 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)'
+                    : cardBg,
+                  color: active ? '#FFFFFF' : textSecondary,
+                  fontSize: '10.5px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  fontFamily: THEME.font,
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                }}
+              >
+                {pill.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -717,7 +980,7 @@ export const Employees = () => {
                 height: '40px',
                 borderRadius: '50%',
                 border: `3px solid ${border}`,
-                borderTopColor: THEME.primary,
+                borderTopColor: '#16A34A',
                 animation: 'spin 0.8s linear infinite',
                 margin: '0 auto',
               }}
@@ -748,6 +1011,7 @@ export const Employees = () => {
         ) : (
           filteredEmployees.map((emp) => {
             const isAdminRole = emp.role === 'Admin' || emp.role === 'admin';
+            const isInactive = emp.is_active === false;
 
             return (
               <div
@@ -765,17 +1029,14 @@ export const Employees = () => {
                   gap: '12px',
                   cursor: 'pointer',
                   transition: 'all 0.2s ease',
+                  opacity: isInactive ? 0.72 : 1,
                 }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.transform = 'translateY(-2px)';
-                  e.currentTarget.style.boxShadow = dark
-                    ? '0 8px 20px rgba(0,0,0,0.35)'
-                    : '0 8px 20px rgba(15,23,42,0.08)';
-                  e.currentTarget.style.borderColor = THEME.primary + '40';
+                  e.currentTarget.style.borderColor = '#16A34A55';
                 }}
                 onMouseLeave={(e) => {
                   e.currentTarget.style.transform = 'translateY(0)';
-                  e.currentTarget.style.boxShadow = cardShadow;
                   e.currentTarget.style.borderColor = border;
                 }}
               >
@@ -785,8 +1046,8 @@ export const Employees = () => {
                     height: '46px',
                     borderRadius: '50%',
                     background: isAdminRole
-                      ? `linear-gradient(135deg, ${THEME.amber}, #D97706)`
-                      : `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                      ? 'linear-gradient(135deg, #F59E0B, #D97706)'
+                      : 'linear-gradient(135deg, #16A34A, #15803D)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -796,7 +1057,7 @@ export const Employees = () => {
                     flexShrink: 0,
                     boxShadow: isAdminRole
                       ? '0 4px 10px rgba(245,158,11,0.3)'
-                      : '0 4px 10px rgba(16,185,129,0.3)',
+                      : '0 4px 10px rgba(22,163,74,0.3)',
                   }}
                 >
                   {emp.name?.charAt(0).toUpperCase() || '?'}
@@ -809,9 +1070,35 @@ export const Employees = () => {
                       fontWeight: 800,
                       color: textPrimary,
                       marginBottom: '3px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
                     }}
                   >
-                    {emp.name}
+                    <span
+                      style={{
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {emp.name}
+                    </span>
+                    {isInactive && (
+                      <span
+                        style={{
+                          fontSize: '8.5px',
+                          fontWeight: 800,
+                          padding: '1px 6px',
+                          borderRadius: '6px',
+                          background: 'rgba(239, 68, 68, 0.14)',
+                          color: '#EF4444',
+                          flexShrink: 0,
+                        }}
+                      >
+                        INACTIVE
+                      </span>
+                    )}
                   </div>
                   <div
                     style={{
@@ -917,7 +1204,7 @@ export const Employees = () => {
             alignItems: 'center',
             justifyContent: 'center',
             padding: '16px',
-            background: 'rgba(0,0,0,0.6)',
+            background: 'rgba(2, 6, 23, 0.72)',
             backdropFilter: 'blur(6px)',
             zIndex: 1000,
           }}
@@ -936,15 +1223,16 @@ export const Employees = () => {
               width: '100%',
               maxHeight: '90vh',
               overflowY: 'auto',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+              border: `1px solid ${border}`,
+              boxShadow: '0 20px 60px rgba(2, 6, 23, 0.55)',
             }}
             onClick={(e) => e.stopPropagation()}
           >
             <div
               style={{
                 background: dark
-                  ? `linear-gradient(135deg, ${THEME.primary}20, #0F172A)`
-                  : `linear-gradient(135deg, ${THEME.primarySoft}, #FFFFFF)`,
+                  ? 'linear-gradient(145deg, #1E293B 0%, #143326 100%)'
+                  : 'linear-gradient(145deg, #FFFFFF 0%, #ECFDF5 100%)',
                 padding: '22px 20px 18px',
                 borderBottom: `1px solid ${border}`,
                 position: 'relative',
@@ -981,8 +1269,8 @@ export const Employees = () => {
                     borderRadius: '50%',
                     background:
                       selectedEmployee.role === 'Admin'
-                        ? `linear-gradient(135deg, ${THEME.amber}, #D97706)`
-                        : `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                        ? 'linear-gradient(135deg, #F59E0B, #D97706)'
+                        : 'linear-gradient(135deg, #16A34A, #15803D)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -990,7 +1278,7 @@ export const Employees = () => {
                     fontWeight: 800,
                     color: '#FFFFFF',
                     flexShrink: 0,
-                    boxShadow: '0 6px 16px rgba(16,185,129,0.3)',
+                    boxShadow: '0 6px 16px rgba(22, 163, 74, 0.3)',
                     border: '3px solid #FFFFFF',
                   }}
                 >
@@ -1052,11 +1340,11 @@ export const Employees = () => {
                         fontWeight: 800,
                         background:
                           selectedEmployee.is_active !== false
-                            ? THEME.primary + '20'
+                            ? 'rgba(22, 163, 74, 0.16)'
                             : THEME.red + '20',
                         color:
                           selectedEmployee.is_active !== false
-                            ? THEME.primary
+                            ? '#16A34A'
                             : THEME.red,
                         letterSpacing: '0.3px',
                       }}
@@ -1068,6 +1356,76 @@ export const Employees = () => {
                   </div>
                 </div>
               </div>
+
+              {/* Quick Admin Contact & Copy Bar */}
+              {!isEditing && (
+                <div
+                  style={{
+                    display: 'flex',
+                    gap: '8px',
+                    marginTop: '14px',
+                  }}
+                >
+                  {selectedEmployee.phone && (
+                    <a
+                      href={`tel:${selectedEmployee.phone}`}
+                      style={{
+                        flex: 1,
+                        padding: '7px 10px',
+                        borderRadius: '10px',
+                        background: surfaceBg,
+                        border: `1px solid ${border}`,
+                        color: textPrimary,
+                        fontSize: '11px',
+                        fontWeight: 800,
+                        textDecoration: 'none',
+                        textAlign: 'center',
+                      }}
+                    >
+                      📞 Call
+                    </a>
+                  )}
+                  {selectedEmployee.email && (
+                    <a
+                      href={`mailto:${selectedEmployee.email}`}
+                      style={{
+                        flex: 1,
+                        padding: '7px 10px',
+                        borderRadius: '10px',
+                        background: surfaceBg,
+                        border: `1px solid ${border}`,
+                        color: textPrimary,
+                        fontSize: '11px',
+                        fontWeight: 800,
+                        textDecoration: 'none',
+                        textAlign: 'center',
+                      }}
+                    >
+                      ✉️ Email
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopyText('Employee ID', selectedEmployee.employee_id)
+                    }
+                    style={{
+                      flex: 1,
+                      padding: '7px 10px',
+                      borderRadius: '10px',
+                      background: surfaceBg,
+                      border: `1px solid ${border}`,
+                      color: textPrimary,
+                      fontSize: '11px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      fontFamily: THEME.font,
+                    }}
+                  >
+                    📋 Copy ID
+                  </button>
+                </div>
+              )}
             </div>
 
             <div style={{ padding: '20px' }}>
@@ -1220,12 +1578,13 @@ export const Employees = () => {
                         padding: '13px',
                         borderRadius: THEME.radiusMd,
                         border: 'none',
-                        background: `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                        background:
+                          'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
                         color: '#FFFFFF',
                         fontWeight: 800,
                         fontSize: '13px',
                         cursor: 'pointer',
-                        boxShadow: THEME.shadowGreen,
+                        boxShadow: '0 4px 14px rgba(22, 163, 74, 0.35)',
                         fontFamily: THEME.font,
                         display: 'flex',
                         alignItems: 'center',
@@ -1272,13 +1631,13 @@ export const Employees = () => {
                   <div
                     style={{
                       fontSize: '11px',
-                      color: THEME.primary,
+                      color: '#16A34A',
                       fontWeight: 800,
                       textTransform: 'uppercase',
                       letterSpacing: '0.5px',
                       marginBottom: '14px',
                       padding: '6px 12px',
-                      background: THEME.primarySoft,
+                      background: 'rgba(22, 163, 74, 0.14)',
                       borderRadius: '8px',
                       textAlign: 'center',
                     }}
@@ -1290,7 +1649,6 @@ export const Employees = () => {
                     label="Name"
                     value={editData.name}
                     onChange={(v) => setEditData({ ...editData, name: v })}
-                    dark={dark}
                     cardBg={cardBg}
                     textPrimary={textPrimary}
                     textMuted={textMuted}
@@ -1302,7 +1660,6 @@ export const Employees = () => {
                     value={editData.company}
                     onChange={(v) => setEditData({ ...editData, company: v })}
                     options={['', ...companies]}
-                    dark={dark}
                     cardBg={cardBg}
                     textPrimary={textPrimary}
                     textMuted={textMuted}
@@ -1313,7 +1670,6 @@ export const Employees = () => {
                     label="Department"
                     value={editData.department}
                     onChange={(v) => setEditData({ ...editData, department: v })}
-                    dark={dark}
                     cardBg={cardBg}
                     textPrimary={textPrimary}
                     textMuted={textMuted}
@@ -1326,31 +1682,81 @@ export const Employees = () => {
                     onChange={(v) =>
                       setEditData({ ...editData, designation: v })
                     }
-                    dark={dark}
                     cardBg={cardBg}
                     textPrimary={textPrimary}
                     textMuted={textMuted}
                     border={border}
                   />
 
-                  <EditSelect
-                    label="Role"
-                    value={editData.role}
-                    onChange={(v) => setEditData({ ...editData, role: v })}
-                    options={roles}
-                    dark={dark}
-                    cardBg={cardBg}
-                    textPrimary={textPrimary}
-                    textMuted={textMuted}
-                    border={border}
-                  />
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '1fr 1fr',
+                      gap: '10px',
+                    }}
+                  >
+                    <EditSelect
+                      label="Role"
+                      value={editData.role}
+                      onChange={(v) => setEditData({ ...editData, role: v })}
+                      options={roles}
+                      cardBg={cardBg}
+                      textPrimary={textPrimary}
+                      textMuted={textMuted}
+                      border={border}
+                    />
+
+                    <div style={{ marginBottom: '14px' }}>
+                      <label
+                        style={{
+                          display: 'block',
+                          fontSize: '10px',
+                          fontWeight: 700,
+                          color: textMuted,
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.5px',
+                          marginBottom: '6px',
+                        }}
+                      >
+                        Account Status
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditData({
+                            ...editData,
+                            is_active: !editData.is_active,
+                          })
+                        }
+                        style={{
+                          width: '100%',
+                          padding: '11px 12px',
+                          borderRadius: THEME.radiusMd,
+                          border: `1px solid ${
+                            editData.is_active
+                              ? 'rgba(22, 163, 74, 0.4)'
+                              : 'rgba(239, 68, 68, 0.4)'
+                          }`,
+                          background: editData.is_active
+                            ? 'rgba(22, 163, 74, 0.14)'
+                            : 'rgba(239, 68, 68, 0.14)',
+                          color: editData.is_active ? '#16A34A' : '#EF4444',
+                          fontSize: '12px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          fontFamily: THEME.font,
+                        }}
+                      >
+                        {editData.is_active ? '✓ Active' : '✕ Inactive'}
+                      </button>
+                    </div>
+                  </div>
 
                   <EditInput
                     label="Phone"
                     value={editData.phone}
                     onChange={(v) => setEditData({ ...editData, phone: v })}
                     type="tel"
-                    dark={dark}
                     cardBg={cardBg}
                     textPrimary={textPrimary}
                     textMuted={textMuted}
@@ -1364,7 +1770,6 @@ export const Employees = () => {
                       setEditData({ ...editData, reporting_location: v })
                     }
                     options={locations}
-                    dark={dark}
                     cardBg={cardBg}
                     textPrimary={textPrimary}
                     textMuted={textMuted}
@@ -1375,7 +1780,6 @@ export const Employees = () => {
                     label="Address"
                     value={editData.address}
                     onChange={(v) => setEditData({ ...editData, address: v })}
-                    dark={dark}
                     cardBg={cardBg}
                     textPrimary={textPrimary}
                     textMuted={textMuted}
@@ -1393,7 +1797,6 @@ export const Employees = () => {
                       label="City"
                       value={editData.city}
                       onChange={(v) => setEditData({ ...editData, city: v })}
-                      dark={dark}
                       cardBg={cardBg}
                       textPrimary={textPrimary}
                       textMuted={textMuted}
@@ -1403,7 +1806,6 @@ export const Employees = () => {
                       label="State"
                       value={editData.state}
                       onChange={(v) => setEditData({ ...editData, state: v })}
-                      dark={dark}
                       cardBg={cardBg}
                       textPrimary={textPrimary}
                       textMuted={textMuted}
@@ -1415,7 +1817,6 @@ export const Employees = () => {
                     label="Pincode"
                     value={editData.pincode}
                     onChange={(v) => setEditData({ ...editData, pincode: v })}
-                    dark={dark}
                     cardBg={cardBg}
                     textPrimary={textPrimary}
                     textMuted={textMuted}
@@ -1429,7 +1830,6 @@ export const Employees = () => {
                       setEditData({ ...editData, date_of_joining: v })
                     }
                     type="date"
-                    dark={dark}
                     cardBg={cardBg}
                     textPrimary={textPrimary}
                     textMuted={textMuted}
@@ -1442,7 +1842,6 @@ export const Employees = () => {
                     onChange={(v) =>
                       setEditData({ ...editData, emergency_contact: v })
                     }
-                    dark={dark}
                     cardBg={cardBg}
                     textPrimary={textPrimary}
                     textMuted={textMuted}
@@ -1505,13 +1904,15 @@ export const Employees = () => {
                         borderRadius: THEME.radiusMd,
                         border: 'none',
                         background: saving
-                          ? '#94A3B8'
-                          : `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                          ? '#64748B'
+                          : 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
                         color: '#FFFFFF',
                         fontWeight: 800,
                         fontSize: '13px',
                         cursor: saving ? 'not-allowed' : 'pointer',
-                        boxShadow: saving ? 'none' : THEME.shadowGreen,
+                        boxShadow: saving
+                          ? 'none'
+                          : '0 4px 14px rgba(22, 163, 74, 0.35)',
                         fontFamily: THEME.font,
                         letterSpacing: '0.3px',
                       }}
@@ -1536,7 +1937,7 @@ export const Employees = () => {
             alignItems: 'center',
             justifyContent: 'center',
             padding: '16px',
-            background: 'rgba(0,0,0,0.6)',
+            background: 'rgba(2, 6, 23, 0.72)',
             backdropFilter: 'blur(6px)',
             zIndex: 1000,
             overflowY: 'auto',
@@ -1552,7 +1953,8 @@ export const Employees = () => {
               width: '100%',
               maxHeight: '90vh',
               overflowY: 'auto',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+              border: `1px solid ${border}`,
+              boxShadow: '0 20px 60px rgba(2, 6, 23, 0.55)',
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -1597,7 +1999,6 @@ export const Employees = () => {
                 value={formData.employee_id}
                 onChange={(v) => setFormData({ ...formData, employee_id: v })}
                 placeholder="Auto-generated if left blank"
-                dark={dark}
                 cardBg={cardBg}
                 textPrimary={textPrimary}
                 textMuted={textMuted}
@@ -1609,7 +2010,6 @@ export const Employees = () => {
                 value={formData.name}
                 onChange={(v) => setFormData({ ...formData, name: v })}
                 placeholder="Enter full name"
-                dark={dark}
                 cardBg={cardBg}
                 textPrimary={textPrimary}
                 textMuted={textMuted}
@@ -1622,7 +2022,6 @@ export const Employees = () => {
                 onChange={(v) => setFormData({ ...formData, email: v })}
                 type="email"
                 placeholder="Enter email address"
-                dark={dark}
                 cardBg={cardBg}
                 textPrimary={textPrimary}
                 textMuted={textMuted}
@@ -1634,7 +2033,6 @@ export const Employees = () => {
                 value={formData.password}
                 onChange={(v) => setFormData({ ...formData, password: v })}
                 placeholder="Set initial password (min 6 chars)"
-                dark={dark}
                 cardBg={cardBg}
                 textPrimary={textPrimary}
                 textMuted={textMuted}
@@ -1646,7 +2044,6 @@ export const Employees = () => {
                 value={formData.company}
                 onChange={(v) => setFormData({ ...formData, company: v })}
                 options={['', ...companies]}
-                dark={dark}
                 cardBg={cardBg}
                 textPrimary={textPrimary}
                 textMuted={textMuted}
@@ -1659,7 +2056,6 @@ export const Employees = () => {
                 value={formData.department}
                 onChange={(v) => setFormData({ ...formData, department: v })}
                 placeholder="e.g., IT, HR, Finance"
-                dark={dark}
                 cardBg={cardBg}
                 textPrimary={textPrimary}
                 textMuted={textMuted}
@@ -1671,7 +2067,6 @@ export const Employees = () => {
                 value={formData.designation}
                 onChange={(v) => setFormData({ ...formData, designation: v })}
                 placeholder="e.g., Software Engineer"
-                dark={dark}
                 cardBg={cardBg}
                 textPrimary={textPrimary}
                 textMuted={textMuted}
@@ -1683,7 +2078,6 @@ export const Employees = () => {
                 value={formData.role}
                 onChange={(v) => setFormData({ ...formData, role: v })}
                 options={roles}
-                dark={dark}
                 cardBg={cardBg}
                 textPrimary={textPrimary}
                 textMuted={textMuted}
@@ -1696,7 +2090,6 @@ export const Employees = () => {
                 onChange={(v) => setFormData({ ...formData, phone: v })}
                 type="tel"
                 placeholder="Enter phone number"
-                dark={dark}
                 cardBg={cardBg}
                 textPrimary={textPrimary}
                 textMuted={textMuted}
@@ -1710,7 +2103,6 @@ export const Employees = () => {
                   setFormData({ ...formData, reporting_location: v })
                 }
                 options={locations}
-                dark={dark}
                 cardBg={cardBg}
                 textPrimary={textPrimary}
                 textMuted={textMuted}
@@ -1724,7 +2116,6 @@ export const Employees = () => {
                   setFormData({ ...formData, date_of_joining: v })
                 }
                 type="date"
-                dark={dark}
                 cardBg={cardBg}
                 textPrimary={textPrimary}
                 textMuted={textMuted}
@@ -1736,7 +2127,6 @@ export const Employees = () => {
                 value={formData.address}
                 onChange={(v) => setFormData({ ...formData, address: v })}
                 placeholder="Enter address"
-                dark={dark}
                 cardBg={cardBg}
                 textPrimary={textPrimary}
                 textMuted={textMuted}
@@ -1755,7 +2145,6 @@ export const Employees = () => {
                   value={formData.city}
                   onChange={(v) => setFormData({ ...formData, city: v })}
                   placeholder="City"
-                  dark={dark}
                   cardBg={cardBg}
                   textPrimary={textPrimary}
                   textMuted={textMuted}
@@ -1766,7 +2155,6 @@ export const Employees = () => {
                   value={formData.state}
                   onChange={(v) => setFormData({ ...formData, state: v })}
                   placeholder="State"
-                  dark={dark}
                   cardBg={cardBg}
                   textPrimary={textPrimary}
                   textMuted={textMuted}
@@ -1779,7 +2167,6 @@ export const Employees = () => {
                 value={formData.pincode}
                 onChange={(v) => setFormData({ ...formData, pincode: v })}
                 placeholder="Enter pincode"
-                dark={dark}
                 cardBg={cardBg}
                 textPrimary={textPrimary}
                 textMuted={textMuted}
@@ -1793,7 +2180,6 @@ export const Employees = () => {
                   setFormData({ ...formData, emergency_contact: v })
                 }
                 placeholder="Emergency contact number"
-                dark={dark}
                 cardBg={cardBg}
                 textPrimary={textPrimary}
                 textMuted={textMuted}
@@ -1809,13 +2195,15 @@ export const Employees = () => {
                   borderRadius: THEME.radiusMd,
                   border: 'none',
                   background: submitting
-                    ? '#94A3B8'
-                    : `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                    ? '#64748B'
+                    : 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
                   color: '#FFFFFF',
                   fontWeight: 800,
                   fontSize: '14px',
                   cursor: submitting ? 'not-allowed' : 'pointer',
-                  boxShadow: submitting ? 'none' : THEME.shadowGreen,
+                  boxShadow: submitting
+                    ? 'none'
+                    : '0 4px 14px rgba(22, 163, 74, 0.35)',
                   fontFamily: THEME.font,
                   letterSpacing: '0.3px',
                   marginTop: '8px',
@@ -1838,7 +2226,7 @@ export const Employees = () => {
             alignItems: 'center',
             justifyContent: 'center',
             padding: '16px',
-            background: 'rgba(0,0,0,0.6)',
+            background: 'rgba(2, 6, 23, 0.72)',
             backdropFilter: 'blur(6px)',
             zIndex: 1100,
           }}
@@ -1855,7 +2243,8 @@ export const Employees = () => {
               maxWidth: '400px',
               width: '100%',
               textAlign: 'center',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+              border: `1px solid ${border}`,
+              boxShadow: '0 20px 60px rgba(2, 6, 23, 0.55)',
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -1928,7 +2317,7 @@ export const Employees = () => {
                   borderRadius: THEME.radiusMd,
                   border: 'none',
                   background: submitting
-                    ? '#94A3B8'
+                    ? '#64748B'
                     : `linear-gradient(135deg, ${THEME.red}, #DC2626)`,
                   color: '#FFFFFF',
                   fontWeight: 800,
@@ -2038,7 +2427,6 @@ const EditInput = ({
   onChange,
   type = 'text',
   placeholder,
-  dark,
   cardBg,
   textPrimary,
   textMuted,
@@ -2085,7 +2473,6 @@ const EditSelect = ({
   value,
   onChange,
   options,
-  dark,
   cardBg,
   textPrimary,
   textMuted,

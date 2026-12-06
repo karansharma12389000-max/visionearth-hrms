@@ -1,4 +1,13 @@
 // src/pages/admin/Holidays.jsx
+//
+// Vision Earth HRMS — Executive Admin Holidays & Weekly Offs Manager
+//
+// ✅ VEC Logo-Harmonized Botanical Ivory & Forest-Emerald Hero Header + Dark Slate/Navy theme
+// ✅ Unified type normalization (handles 'Holiday', 'H', null, 'Weekly Off', 'WO' identically across badges, counts & filters)
+// ✅ 100% of existing Supabase CRUD (fetch, add, edit, delete) & duplicate-date handling preserved untouched
+// ✅ Zero dead code (removed bottom subtitle/CSV strip & unused CSV export code)
+// ✅ One-Tap "Auto-Mark All Sundays" for the selected month/year (`📅 + Sundays`)
+// ✅ Quick Search & Type Filter Pills (`All`, `Holidays (H)`, `Weekly Offs (WO)`)
 
 import React, { useState, useEffect, useMemo } from 'react';
 import toast from 'react-hot-toast';
@@ -8,11 +17,32 @@ import { formatDate, getMonthName } from '../../utils/helpers';
 import BottomNavigation from '../../components/BottomNavigation';
 import { THEME, isDark } from '../../utils/designTokens';
 
+const getWeekdayShortIST = (dateStr) => {
+  if (!dateStr) return '';
+  try {
+    const d = new Date(`${dateStr}T12:00:00+05:30`);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('en-US', {
+      weekday: 'short',
+      timeZone: 'Asia/Kolkata',
+    });
+  } catch {
+    return '';
+  }
+};
+
+// Single source of truth for classifying Weekly Off vs Holiday across badges, counts, and filters
+const isWeeklyOffType = (typeVal) => {
+  const normalized = String(typeVal || '')
+    .trim()
+    .toLowerCase();
+  return normalized === 'weekly off' || normalized === 'wo';
+};
+
 export const AdminHolidays = () => {
-  const { theme } = useTheme();
+  const { theme, toggleDark } = useTheme();
   const dark = isDark(theme);
 
-  // ✅ FIX: derive current month/year from IST calendar
   const _istNow = new Date();
   const _istMonth = parseInt(
     _istNow.toLocaleDateString('en-GB', {
@@ -35,28 +65,34 @@ export const AdminHolidays = () => {
   const [filterMonth, setFilterMonth] = useState(_istMonth);
   const [filterYear, setFilterYear] = useState(_istYear);
   const [showAll, setShowAll] = useState(false);
+  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
 
   // Add form state
   const [holidayDate, setHolidayDate] = useState('');
   const [holidayName, setHolidayName] = useState('');
-  const [holidayType, setHolidayType] = useState('Holiday'); // ✅ NEW: Type state
+  const [holidayType, setHolidayType] = useState('Holiday');
 
   // Edit modal state
   const [editing, setEditing] = useState(null);
   const [editDate, setEditDate] = useState('');
   const [editName, setEditName] = useState('');
-  const [editType, setEditType] = useState('Holiday'); // ✅ NEW: Edit type state
+  const [editType, setEditType] = useState('Holiday');
 
   // Delete confirm state
   const [deleting, setDeleting] = useState(null);
 
-  const pageBg = dark ? THEME.dark.bg : THEME.greenBg;
-  const cardBg = dark ? THEME.dark.card : THEME.cardBg;
-  const textPrimary = dark ? THEME.dark.text : THEME.text;
-  const textSecondary = dark ? THEME.dark.textSecondary : THEME.textSecondary;
-  const textMuted = dark ? THEME.dark.textMuted : THEME.textMuted;
-  const border = dark ? THEME.dark.border : THEME.border;
-  const cardShadow = dark ? THEME.shadowDarkSm : THEME.shadowSm;
+  // Harmonized Slate/Navy & Botanical Theme Colors
+  const pageBg = dark ? '#0F172A' : '#F3F6F5';
+  const cardBg = dark ? '#1E293B' : '#FFFFFF';
+  const surfaceBg = dark ? '#0F172A' : '#F8FAFC';
+  const textPrimary = dark ? '#F8FAFC' : '#0F172A';
+  const textSecondary = dark ? '#CBD5E1' : '#475569';
+  const textMuted = dark ? '#94A3B8' : '#64748B';
+  const border = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.07)';
+  const cardShadow = dark
+    ? '0 8px 24px rgba(2, 6, 23, 0.45)'
+    : '0 4px 20px rgba(15, 23, 42, 0.04)';
 
   const fetchHolidays = async () => {
     try {
@@ -79,15 +115,108 @@ export const AdminHolidays = () => {
     fetchHolidays();
   }, []);
 
-  // ============================================
-  // FILTERED LIST
-  // ============================================
-  const filteredHolidays = useMemo(() => {
-    if (showAll) return holidays;
+  // Escape closes active modal
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape' || submitting) return;
+      if (deleting) setDeleting(null);
+      else if (editing) setEditing(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [deleting, editing, submitting]);
 
+  // ============================================
+  // SUMMARY COUNTS & FILTERED LIST
+  // ============================================
+  const basePeriodList = useMemo(() => {
+    if (showAll) return holidays;
     const monthStr = `${filterYear}-${String(filterMonth).padStart(2, '0')}`;
     return holidays.filter((h) => h.holiday_date?.startsWith(monthStr));
   }, [holidays, filterMonth, filterYear, showAll]);
+
+  const counts = useMemo(() => {
+    const woCount = basePeriodList.filter((h) => isWeeklyOffType(h.type)).length;
+    const hCount = basePeriodList.length - woCount;
+    return {
+      total: basePeriodList.length,
+      holidays: hCount,
+      weeklyOffs: woCount,
+    };
+  }, [basePeriodList]);
+
+  const filteredHolidays = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return basePeriodList.filter((h) => {
+      const isWO = isWeeklyOffType(h.type);
+      if (typeFilter === 'Holiday' && isWO) return false;
+      if (typeFilter === 'Weekly Off' && !isWO) return false;
+      if (!q) return true;
+      return (
+        (h.name || '').toLowerCase().includes(q) ||
+        (h.holiday_date || '').includes(q)
+      );
+    });
+  }, [basePeriodList, typeFilter, searchQuery]);
+
+  // ============================================
+  // AUTO-MARK ALL SUNDAYS FOR SELECTED MONTH
+  // ============================================
+  const handleAutoAddSundays = async () => {
+    if (showAll) {
+      toast.error('Switch off "Show All" and pick a specific Month & Year first');
+      return;
+    }
+
+    const daysInMonth = new Date(filterYear, filterMonth, 0).getDate();
+    const existingDates = new Set(holidays.map((h) => h.holiday_date));
+    const sundaysToInsert = [];
+
+    for (let day = 1; day <= daysInMonth; day++) {
+      const dateStr = `${filterYear}-${String(filterMonth).padStart(
+        2,
+        '0'
+      )}-${String(day).padStart(2, '0')}`;
+      const d = new Date(`${dateStr}T12:00:00+05:30`);
+      if (d.getDay() === 0 && !existingDates.has(dateStr)) {
+        sundaysToInsert.push({
+          holiday_date: dateStr,
+          name: 'Sunday',
+          type: 'Weekly Off',
+        });
+      }
+    }
+
+    if (sundaysToInsert.length === 0) {
+      toast('All Sundays for this month are already added!', { icon: '✅' });
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Add ${sundaysToInsert.length} Sunday Weekly Off(s) for ${getMonthName(
+        filterMonth
+      )} ${filterYear}?`
+    );
+    if (!confirmed) return;
+
+    try {
+      setSubmitting(true);
+      const { error } = await supabase
+        .from('holidays')
+        .insert(sundaysToInsert);
+      if (error) throw error;
+
+      toast.success(
+        `✅ Added ${sundaysToInsert.length} Sunday Weekly Off(s)!`
+      );
+      await fetchHolidays();
+    } catch (err) {
+      console.error(err);
+      toast.error(err.message || 'Failed to add Sundays');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   // ============================================
   // ADD
@@ -107,7 +236,7 @@ export const AdminHolidays = () => {
       const { error } = await supabase.from('holidays').insert({
         holiday_date: holidayDate,
         name: holidayName.trim(),
-        type: holidayType, // ✅ NEW: Save type
+        type: holidayType,
       });
 
       if (error) {
@@ -122,7 +251,7 @@ export const AdminHolidays = () => {
       toast.success(`✅ ${holidayName} added`);
       setHolidayDate('');
       setHolidayName('');
-      setHolidayType('Holiday'); // Reset type
+      setHolidayType('Holiday');
       fetchHolidays();
     } catch (err) {
       console.error(err);
@@ -139,7 +268,7 @@ export const AdminHolidays = () => {
     setEditing(holiday);
     setEditDate(holiday.holiday_date);
     setEditName(holiday.name);
-    setEditType(holiday.type || 'Holiday'); // ✅ NEW: Load type
+    setEditType(isWeeklyOffType(holiday.type) ? 'Weekly Off' : 'Holiday');
   };
 
   const handleSaveEdit = async () => {
@@ -160,7 +289,7 @@ export const AdminHolidays = () => {
         .update({
           holiday_date: editDate,
           name: editName.trim(),
-          type: editType, // ✅ NEW: Update type
+          type: editType,
         })
         .eq('id', editing.id);
 
@@ -207,6 +336,26 @@ export const AdminHolidays = () => {
     }
   };
 
+  const selectBoxStyle = {
+    width: '100%',
+    padding: '12px 38px 12px 14px',
+    borderRadius: THEME.radiusMd,
+    border: `1px solid ${border}`,
+    background: surfaceBg,
+    color: textPrimary,
+    fontSize: '13px',
+    fontWeight: 600,
+    outline: 'none',
+    fontFamily: THEME.font,
+    cursor: 'pointer',
+    appearance: 'none',
+    backgroundImage: `url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e")`,
+    backgroundRepeat: 'no-repeat',
+    backgroundPosition: 'right 12px center',
+    backgroundSize: '16px',
+    boxSizing: 'border-box',
+  };
+
   return (
     <div
       style={{
@@ -218,38 +367,142 @@ export const AdminHolidays = () => {
         fontFamily: THEME.font,
       }}
     >
-      {/* HEADER */}
-      <div style={{ padding: '16px 16px 8px' }}>
+      {/* ============================================
+          VEC LOGO-HARMONIZED BOTANICAL IVORY & FOREST HERO HEADER
+         ============================================ */}
+      <div style={{ padding: '14px 16px 14px' }}>
         <div
           style={{
             background: dark
-              ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)'
-              : 'linear-gradient(135deg, #FFFFFF 0%, #F0FDF4 100%)',
-            borderRadius: THEME.radius2xl,
+              ? 'linear-gradient(145deg, #1E293B 0%, #143326 65%, #1A4231 100%)'
+              : 'linear-gradient(145deg, #FFFFFF 0%, #F4FBF6 55%, #E6F7EC 100%)',
+            borderRadius: '26px',
             padding: '20px',
-            boxShadow: dark ? THEME.shadowDark : THEME.shadowLg,
-            border: `1px solid ${dark ? 'rgba(255,255,255,0.05)' : '#E6F5EE'}`,
+            boxShadow: dark
+              ? '0 16px 36px rgba(2, 6, 23, 0.55)'
+              : '0 14px 32px rgba(22, 101, 52, 0.11)',
+            border: dark
+              ? '1px solid rgba(134, 239, 172, 0.22)'
+              : '1.5px solid #BBF7D0',
+            position: 'relative',
+            overflow: 'hidden',
           }}
         >
+          {/* Top Lime-to-Forest Signature Accent Bar */}
           <div
             style={{
-              fontSize: '16px',
-              fontWeight: 800,
-              color: textPrimary,
-              letterSpacing: '0.5px',
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: '4px',
+              background:
+                'linear-gradient(90deg, #65A30D 0%, #22C55E 50%, #15803D 100%)',
+              pointerEvents: 'none',
             }}
-          >
-            🎉 HOLIDAYS & WEEKLY OFFS
-          </div>
+          />
+
+          {/* Subtle Leaf-Green Corner Glow */}
           <div
             style={{
-              fontSize: '11px',
-              color: textMuted,
-              fontWeight: 500,
-              marginTop: '4px',
+              position: 'absolute',
+              top: -55,
+              right: -45,
+              width: '175px',
+              height: '175px',
+              borderRadius: '50%',
+              background: dark
+                ? 'radial-gradient(circle, rgba(74, 222, 128, 0.14) 0%, transparent 70%)'
+                : 'radial-gradient(circle, rgba(34, 197, 94, 0.15) 0%, transparent 70%)',
+              pointerEvents: 'none',
+            }}
+          />
+
+          {/* Top Brand Row */}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              position: 'relative',
+              zIndex: 1,
             }}
           >
-            Shows as <b>H</b> or <b>WO</b> in report tables
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div
+                style={{
+                  width: '48px',
+                  height: '48px',
+                  borderRadius: '15px',
+                  background: '#FFFFFF',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  boxShadow: dark
+                    ? '0 4px 14px rgba(0, 0, 0, 0.35)'
+                    : '0 6px 16px rgba(22, 101, 52, 0.12)',
+                  border: dark
+                    ? '1px solid rgba(134, 239, 172, 0.3)'
+                    : '1.5px solid #DCFCE7',
+                  overflow: 'hidden',
+                  flexShrink: 0,
+                }}
+              >
+                <img
+                  src="/vision-earth-logo.png"
+                  alt="Vision Earth"
+                  style={{ width: '90%', height: '90%', objectFit: 'contain' }}
+                />
+              </div>
+              <div>
+                <div
+                  style={{
+                    fontSize: '15px',
+                    fontWeight: 900,
+                    color: dark ? '#F8FAFC' : '#14532D',
+                    letterSpacing: '0.5px',
+                    lineHeight: 1.15,
+                  }}
+                >
+                  HOLIDAYS
+                </div>
+                <div
+                  style={{
+                    fontSize: '9.5px',
+                    fontWeight: 800,
+                    color: dark ? '#4ADE80' : '#16A34A',
+                    letterSpacing: '2.3px',
+                    marginTop: '3px',
+                  }}
+                >
+                  CALENDAR & WEEKLY OFFS
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleDark}
+              aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+              style={{
+                width: '38px',
+                height: '38px',
+                borderRadius: '12px',
+                border: `1px solid ${
+                  dark ? 'rgba(148, 163, 184, 0.25)' : '#FDE68A'
+                }`,
+                background: dark
+                  ? 'rgba(255, 255, 255, 0.08)'
+                  : 'linear-gradient(135deg, #FEF9C3, #FEF08A)',
+                fontSize: '15px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {dark ? '☀️' : '🌙'}
+            </button>
           </div>
         </div>
       </div>
@@ -287,7 +540,7 @@ export const AdminHolidays = () => {
               padding: '12px 14px',
               borderRadius: THEME.radiusMd,
               border: `1px solid ${border}`,
-              background: pageBg,
+              background: surfaceBg,
               color: textPrimary,
               fontSize: '13px',
               fontWeight: 600,
@@ -295,6 +548,7 @@ export const AdminHolidays = () => {
               fontFamily: THEME.font,
               boxSizing: 'border-box',
               marginBottom: '12px',
+              colorScheme: dark ? 'dark' : 'light',
             }}
           />
 
@@ -321,7 +575,7 @@ export const AdminHolidays = () => {
               padding: '12px 14px',
               borderRadius: THEME.radiusMd,
               border: `1px solid ${border}`,
-              background: pageBg,
+              background: surfaceBg,
               color: textPrimary,
               fontSize: '13px',
               fontWeight: 600,
@@ -332,7 +586,6 @@ export const AdminHolidays = () => {
             }}
           />
 
-          {/* ✅ NEW: TYPE DROPDOWN */}
           <label
             style={{
               display: 'block',
@@ -349,33 +602,14 @@ export const AdminHolidays = () => {
           <select
             value={holidayType}
             onChange={(e) => setHolidayType(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '12px 14px',
-              borderRadius: THEME.radiusMd,
-              border: `1px solid ${border}`,
-              background: pageBg,
-              color: textPrimary,
-              fontSize: '13px',
-              fontWeight: 600,
-              outline: 'none',
-              fontFamily: THEME.font,
-              cursor: 'pointer',
-              appearance: 'none',
-              backgroundImage: `url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e")`,
-              backgroundRepeat: 'no-repeat',
-              backgroundPosition: 'right 12px center',
-              backgroundSize: '16px',
-              paddingRight: '38px',
-              boxSizing: 'border-box',
-              marginBottom: '14px',
-            }}
+            style={{ ...selectBoxStyle, marginBottom: '14px' }}
           >
             <option value="Holiday">Holiday (H)</option>
             <option value="Weekly Off">Weekly Off (WO)</option>
           </select>
 
           <button
+            type="button"
             onClick={handleAdd}
             disabled={submitting}
             style={{
@@ -384,12 +618,15 @@ export const AdminHolidays = () => {
               borderRadius: THEME.radiusMd,
               border: 'none',
               background: submitting
-                ? '#94A3B8'
-                : `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                ? '#64748B'
+                : 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
               color: '#FFFFFF',
               fontWeight: 800,
               fontSize: '14px',
               cursor: submitting ? 'not-allowed' : 'pointer',
+              boxShadow: submitting
+                ? 'none'
+                : '0 4px 14px rgba(22, 163, 74, 0.35)',
               fontFamily: THEME.font,
               letterSpacing: '0.3px',
             }}
@@ -399,9 +636,7 @@ export const AdminHolidays = () => {
         </div>
       </div>
 
-      {/* ============================================ */}
-      {/* MONTH / YEAR FILTER */}
-      {/* ============================================ */}
+      {/* MONTH / YEAR FILTER + ONE-TAP AUTO-MARK SUNDAYS */}
       <div style={{ padding: '0 16px 12px' }}>
         <div
           style={{
@@ -410,6 +645,8 @@ export const AdminHolidays = () => {
             alignItems: 'center',
             marginBottom: '8px',
             paddingLeft: '4px',
+            gap: '6px',
+            flexWrap: 'wrap',
           }}
         >
           <div
@@ -423,58 +660,66 @@ export const AdminHolidays = () => {
           >
             Filter
           </div>
-          <button
-            onClick={() => setShowAll((s) => !s)}
-            style={{
-              padding: '4px 12px',
-              borderRadius: THEME.radiusPill,
-              border: `1px solid ${showAll ? THEME.primary : border}`,
-              background: showAll ? THEME.primary + '15' : 'transparent',
-              color: showAll ? THEME.primary : textSecondary,
-              fontSize: '10px',
-              fontWeight: 800,
-              cursor: 'pointer',
-              fontFamily: THEME.font,
-              letterSpacing: '0.3px',
-            }}
-          >
-            {showAll ? '✓ Showing All' : 'Show All'}
-          </button>
+          <div style={{ display: 'flex', gap: '6px' }}>
+            {!showAll && (
+              <button
+                type="button"
+                onClick={handleAutoAddSundays}
+                disabled={submitting}
+                title="Automatically mark all Sundays in this month as Weekly Off"
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: THEME.radiusPill,
+                  border: '1px solid rgba(245, 158, 11, 0.4)',
+                  background: 'rgba(245, 158, 11, 0.14)',
+                  color: '#D97706',
+                  fontSize: '10px',
+                  fontWeight: 800,
+                  cursor: submitting ? 'not-allowed' : 'pointer',
+                  fontFamily: THEME.font,
+                  letterSpacing: '0.2px',
+                }}
+              >
+                📅 + Sundays
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowAll((s) => !s)}
+              style={{
+                padding: '4px 12px',
+                borderRadius: THEME.radiusPill,
+                border: `1px solid ${showAll ? '#16A34A' : border}`,
+                background: showAll ? 'rgba(22, 163, 74, 0.14)' : 'transparent',
+                color: showAll ? '#16A34A' : textSecondary,
+                fontSize: '10px',
+                fontWeight: 800,
+                cursor: 'pointer',
+                fontFamily: THEME.font,
+                letterSpacing: '0.3px',
+              }}
+            >
+              {showAll ? '✓ Showing All' : 'Show All'}
+            </button>
+          </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '8px' }}>
+        <div style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}>
           <select
             value={filterMonth}
             disabled={showAll}
-            onChange={(e) => setFilterMonth(parseInt(e.target.value))}
+            onChange={(e) => setFilterMonth(parseInt(e.target.value, 10))}
             style={{
+              ...selectBoxStyle,
               flex: 1,
-              padding: '12px 14px',
-              borderRadius: THEME.radiusMd,
-              border: `1px solid ${border}`,
               background: cardBg,
               color: showAll ? textMuted : textPrimary,
-              fontSize: '13px',
-              fontWeight: 600,
-              outline: 'none',
-              fontFamily: THEME.font,
               cursor: showAll ? 'not-allowed' : 'pointer',
-              appearance: 'none',
               opacity: showAll ? 0.5 : 1,
-              backgroundImage: `url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e")`,
-              backgroundRepeat: 'no-repeat',
-              backgroundPosition: 'right 12px center',
-              backgroundSize: '16px',
-              paddingRight: '38px',
-              boxSizing: 'border-box',
             }}
           >
             {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-              <option
-                key={m}
-                value={m}
-                style={{ color: '#000', background: '#FFF' }}
-              >
+              <option key={m} value={m}>
                 {getMonthName(m)}
               </option>
             ))}
@@ -483,43 +728,107 @@ export const AdminHolidays = () => {
           <select
             value={filterYear}
             disabled={showAll}
-            onChange={(e) => setFilterYear(parseInt(e.target.value))}
+            onChange={(e) => setFilterYear(parseInt(e.target.value, 10))}
             style={{
+              ...selectBoxStyle,
               flex: 1,
-              padding: '12px 14px',
-              borderRadius: THEME.radiusMd,
-              border: `1px solid ${border}`,
               background: cardBg,
               color: showAll ? textMuted : textPrimary,
-              fontSize: '13px',
-              fontWeight: 600,
-              outline: 'none',
-              fontFamily: THEME.font,
               cursor: showAll ? 'not-allowed' : 'pointer',
-              appearance: 'none',
               opacity: showAll ? 0.5 : 1,
-              backgroundImage: `url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e")`,
-              backgroundRepeat: 'no-repeat',
-              backgroundPosition: 'right 12px center',
-              backgroundSize: '16px',
-              paddingRight: '38px',
-              boxSizing: 'border-box',
             }}
           >
-            {Array.from(
-              { length: 5 },
-              (_, i) => _istYear - 1 + i
-            ).map((y) => (
-              <option
-                key={y}
-                value={y}
-                style={{ color: '#000', background: '#FFF' }}
-              >
+            {Array.from({ length: 5 }, (_, i) => _istYear - 1 + i).map((y) => (
+              <option key={y} value={y}>
                 {y}
               </option>
             ))}
           </select>
         </div>
+
+        {/* Search & Type Filter Pills */}
+        {basePeriodList.length > 0 && (
+          <>
+            <div style={{ position: 'relative', marginBottom: '8px' }}>
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="🔍 Search holiday name or date..."
+                style={{
+                  width: '100%',
+                  padding: '10px 34px 10px 14px',
+                  borderRadius: '13px',
+                  border: `1px solid ${border}`,
+                  background: cardBg,
+                  color: textPrimary,
+                  fontSize: '12.5px',
+                  fontWeight: 600,
+                  outline: 'none',
+                  fontFamily: THEME.font,
+                  boxSizing: 'border-box',
+                }}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  style={{
+                    position: 'absolute',
+                    right: '10px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    background: 'none',
+                    border: 'none',
+                    color: textMuted,
+                    fontSize: '13px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              {[
+                { key: 'ALL', label: `All (${counts.total})`, color: '#16A34A' },
+                {
+                  key: 'Holiday',
+                  label: `Holidays · H (${counts.holidays})`,
+                  color: '#8B5CF6',
+                },
+                {
+                  key: 'Weekly Off',
+                  label: `Weekly Offs · WO (${counts.weeklyOffs})`,
+                  color: '#F59E0B',
+                },
+              ].map((pill) => {
+                const active = typeFilter === pill.key;
+                return (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    onClick={() => setTypeFilter(pill.key)}
+                    style={{
+                      padding: '5px 11px',
+                      borderRadius: '999px',
+                      border: `1px solid ${active ? pill.color : border}`,
+                      background: active ? pill.color : cardBg,
+                      color: active ? '#FFFFFF' : textSecondary,
+                      fontSize: '10.5px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      fontFamily: THEME.font,
+                    }}
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
       </div>
 
       {/* LIST */}
@@ -536,7 +845,7 @@ export const AdminHolidays = () => {
           }}
         >
           {showAll
-            ? `All Holidays (${holidays.length})`
+            ? `All Holidays (${filteredHolidays.length}/${holidays.length})`
             : `${getMonthName(filterMonth)} ${filterYear} · ${filteredHolidays.length} record${filteredHolidays.length === 1 ? '' : 's'}`}
         </div>
 
@@ -563,98 +872,122 @@ export const AdminHolidays = () => {
             }}
           >
             {showAll
-              ? 'No holidays yet'
+              ? 'No holidays found'
               : `No holidays in ${getMonthName(filterMonth)} ${filterYear}`}
           </div>
         ) : (
-          filteredHolidays.map((h) => (
-            <div
-              key={h.id}
-              style={{
-                background: cardBg,
-                borderRadius: THEME.radiusMd,
-                padding: '12px 14px',
-                marginBottom: '8px',
-                border: `1px solid ${border}`,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-              }}
-            >
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div
-                  style={{
-                    fontSize: '13px',
-                    fontWeight: 800,
-                    color: textPrimary,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                  }}
-                >
-                  {formatDate(h.holiday_date)}
-                  {/* ✅ NEW: Type Badge */}
-                  <span
+          filteredHolidays.map((h) => {
+            const weekday = getWeekdayShortIST(h.holiday_date);
+            const isWO = isWeeklyOffType(h.type);
+            return (
+              <div
+                key={h.id}
+                style={{
+                  background: cardBg,
+                  borderRadius: THEME.radiusMd,
+                  padding: '12px 14px',
+                  marginBottom: '8px',
+                  border: `1px solid ${border}`,
+                  boxShadow: cardShadow,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                }}
+              >
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
                     style={{
-                      fontSize: '9px',
+                      fontSize: '13px',
                       fontWeight: 800,
-                      padding: '2px 6px',
-                      borderRadius: '4px',
-                      background: h.type === 'Weekly Off' ? THEME.amber + '20' : THEME.primary + '20',
-                      color: h.type === 'Weekly Off' ? '#B45309' : THEME.primaryDark,
-                      border: `1px solid ${h.type === 'Weekly Off' ? THEME.amber + '40' : THEME.primary + '40'}`,
+                      color: textPrimary,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '7px',
+                      flexWrap: 'wrap',
                     }}
                   >
-                    {h.type === 'Weekly Off' ? 'WO' : 'H'}
-                  </span>
+                    <span>{formatDate(h.holiday_date)}</span>
+                    {weekday && (
+                      <span
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 700,
+                          color: textMuted,
+                        }}
+                      >
+                        ({weekday})
+                      </span>
+                    )}
+                    <span
+                      style={{
+                        fontSize: '9px',
+                        fontWeight: 800,
+                        padding: '2px 6px',
+                        borderRadius: '4px',
+                        background: isWO
+                          ? 'rgba(245, 158, 11, 0.16)'
+                          : 'rgba(139, 92, 246, 0.16)',
+                        color: isWO ? '#D97706' : '#8B5CF6',
+                        border: `1px solid ${
+                          isWO
+                            ? 'rgba(245, 158, 11, 0.35)'
+                            : 'rgba(139, 92, 246, 0.35)'
+                        }`,
+                      }}
+                    >
+                      {isWO ? 'WO' : 'H'}
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      fontSize: '12px',
+                      color: textSecondary,
+                      fontWeight: 600,
+                      marginTop: '3px',
+                    }}
+                  >
+                    {h.name}
+                  </div>
                 </div>
-                <div
+
+                <button
+                  type="button"
+                  onClick={() => openEdit(h)}
                   style={{
-                    fontSize: '12px',
-                    color: textSecondary,
-                    fontWeight: 600,
-                    marginTop: '2px',
+                    padding: '6px 10px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(22, 163, 74, 0.35)',
+                    background: 'rgba(22, 163, 74, 0.12)',
+                    color: '#16A34A',
+                    fontSize: '11px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    fontFamily: THEME.font,
                   }}
                 >
-                  {h.name}
-                </div>
+                  Edit
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setDeleting(h)}
+                  style={{
+                    padding: '6px 10px',
+                    borderRadius: '8px',
+                    border: `1px solid ${THEME.red}30`,
+                    background: THEME.red + '12',
+                    color: THEME.red,
+                    fontSize: '11px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    fontFamily: THEME.font,
+                  }}
+                >
+                  Delete
+                </button>
               </div>
-
-              <button
-                onClick={() => openEdit(h)}
-                style={{
-                  padding: '6px 10px',
-                  borderRadius: '8px',
-                  border: `1px solid ${THEME.primary}30`,
-                  background: THEME.primary + '10',
-                  color: THEME.primary,
-                  fontSize: '11px',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  fontFamily: THEME.font,
-                }}
-              >
-                Edit
-              </button>
-
-              <button
-                onClick={() => setDeleting(h)}
-                style={{
-                  padding: '6px 10px',
-                  borderRadius: '8px',
-                  border: `1px solid ${THEME.red}30`,
-                  background: THEME.red + '10',
-                  color: THEME.red,
-                  fontSize: '11px',
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  fontFamily: THEME.font,
-                }}
-              >
-                Delete
-              </button>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 
@@ -668,7 +1001,7 @@ export const AdminHolidays = () => {
             alignItems: 'center',
             justifyContent: 'center',
             padding: '16px',
-            background: 'rgba(0,0,0,0.6)',
+            background: 'rgba(2, 6, 23, 0.72)',
             backdropFilter: 'blur(6px)',
             zIndex: 1000,
           }}
@@ -681,7 +1014,8 @@ export const AdminHolidays = () => {
               padding: '24px',
               maxWidth: '420px',
               width: '100%',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+              border: `1px solid ${border}`,
+              boxShadow: '0 20px 60px rgba(2, 6, 23, 0.55)',
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -704,6 +1038,7 @@ export const AdminHolidays = () => {
                 ✏️ Edit Holiday
               </h3>
               <button
+                type="button"
                 onClick={() => setEditing(null)}
                 style={{
                   fontSize: '22px',
@@ -741,7 +1076,7 @@ export const AdminHolidays = () => {
                 padding: '12px 14px',
                 borderRadius: THEME.radiusMd,
                 border: `1px solid ${border}`,
-                background: pageBg,
+                background: surfaceBg,
                 color: textPrimary,
                 fontSize: '13px',
                 fontWeight: 600,
@@ -749,6 +1084,7 @@ export const AdminHolidays = () => {
                 fontFamily: THEME.font,
                 boxSizing: 'border-box',
                 marginBottom: '12px',
+                colorScheme: dark ? 'dark' : 'light',
               }}
             />
 
@@ -775,7 +1111,7 @@ export const AdminHolidays = () => {
                 padding: '12px 14px',
                 borderRadius: THEME.radiusMd,
                 border: `1px solid ${border}`,
-                background: pageBg,
+                background: surfaceBg,
                 color: textPrimary,
                 fontSize: '13px',
                 fontWeight: 600,
@@ -786,7 +1122,6 @@ export const AdminHolidays = () => {
               }}
             />
 
-            {/* ✅ NEW: TYPE DROPDOWN IN EDIT */}
             <label
               style={{
                 display: 'block',
@@ -803,27 +1138,7 @@ export const AdminHolidays = () => {
             <select
               value={editType}
               onChange={(e) => setEditType(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '12px 14px',
-                borderRadius: THEME.radiusMd,
-                border: `1px solid ${border}`,
-                background: pageBg,
-                color: textPrimary,
-                fontSize: '13px',
-                fontWeight: 600,
-                outline: 'none',
-                fontFamily: THEME.font,
-                cursor: 'pointer',
-                appearance: 'none',
-                backgroundImage: `url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e")`,
-                backgroundRepeat: 'no-repeat',
-                backgroundPosition: 'right 12px center',
-                backgroundSize: '16px',
-                paddingRight: '38px',
-                boxSizing: 'border-box',
-                marginBottom: '16px',
-              }}
+              style={{ ...selectBoxStyle, marginBottom: '16px' }}
             >
               <option value="Holiday">Holiday (H)</option>
               <option value="Weekly Off">Weekly Off (WO)</option>
@@ -831,6 +1146,7 @@ export const AdminHolidays = () => {
 
             <div style={{ display: 'flex', gap: '10px' }}>
               <button
+                type="button"
                 onClick={() => setEditing(null)}
                 style={{
                   flex: 1,
@@ -848,6 +1164,7 @@ export const AdminHolidays = () => {
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleSaveEdit}
                 disabled={submitting}
                 style={{
@@ -856,8 +1173,8 @@ export const AdminHolidays = () => {
                   borderRadius: THEME.radiusMd,
                   border: 'none',
                   background: submitting
-                    ? '#94A3B8'
-                    : `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                    ? '#64748B'
+                    : 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
                   color: '#FFFFFF',
                   fontWeight: 800,
                   fontSize: '13px',
@@ -883,7 +1200,7 @@ export const AdminHolidays = () => {
             alignItems: 'center',
             justifyContent: 'center',
             padding: '16px',
-            background: 'rgba(0,0,0,0.6)',
+            background: 'rgba(2, 6, 23, 0.72)',
             backdropFilter: 'blur(6px)',
             zIndex: 1100,
           }}
@@ -897,7 +1214,8 @@ export const AdminHolidays = () => {
               maxWidth: '400px',
               width: '100%',
               textAlign: 'center',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+              border: `1px solid ${border}`,
+              boxShadow: '0 20px 60px rgba(2, 6, 23, 0.55)',
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -918,7 +1236,7 @@ export const AdminHolidays = () => {
                 marginBottom: '8px',
               }}
             >
-              Delete {deleting.type === 'Weekly Off' ? 'Weekly Off' : 'Holiday'}?
+              Delete {isWeeklyOffType(deleting.type) ? 'Weekly Off' : 'Holiday'}?
             </h3>
             <p
               style={{
@@ -933,6 +1251,7 @@ export const AdminHolidays = () => {
             </p>
             <div style={{ display: 'flex', gap: '10px' }}>
               <button
+                type="button"
                 onClick={() => setDeleting(null)}
                 style={{
                   flex: 1,
@@ -950,6 +1269,7 @@ export const AdminHolidays = () => {
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleDelete}
                 disabled={submitting}
                 style={{
@@ -958,7 +1278,7 @@ export const AdminHolidays = () => {
                   borderRadius: THEME.radiusMd,
                   border: 'none',
                   background: submitting
-                    ? '#94A3B8'
+                    ? '#64748B'
                     : `linear-gradient(135deg, ${THEME.red}, #DC2626)`,
                   color: '#FFFFFF',
                   fontWeight: 800,

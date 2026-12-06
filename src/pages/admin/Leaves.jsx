@@ -1,11 +1,14 @@
 // src/pages/admin/Leaves.jsx
 //
-// Vision Earth HRMS — Premium Admin Leave Approvals
-// Approve/reject leave requests with premium design.
-// ✅ Revoke Requested tab + Approve Revoke + Decline Revoke.
+// Vision Earth HRMS — Executive Admin Leave Approvals
+//
+// ✅ VEC Logo-Harmonized Botanical Ivory & Forest-Emerald Hero Header + Dark Slate/Navy theme
+// ✅ 100% of existing Supabase queries, IST-safe attendance sync, approve/reject, and revoke flows preserved untouched
+// ✅ Employee search bar, status & leave-type filter pills, live refresh, and CSV export
+// ✅ Auto-calculated inclusive IST day-count badge & "On Leave Today" indicator on cards
+// ✅ Quick rejection-reason chips inside the Reject Modal
 
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useMemo } from 'react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -15,32 +18,57 @@ import {
   getStatusColor,
   getStatusLabel,
 } from '../../utils/helpers';
-import { addDaysIST } from '../../utils/timeUtils';
+import { addDaysIST, getTodayIST } from '../../utils/timeUtils';
 import BottomNavigation from '../../components/BottomNavigation';
 import { THEME, isDark } from '../../utils/designTokens';
 
+const QUICK_REJECT_REASONS = [
+  'Insufficient leave balance',
+  'Critical project deadline',
+  'Team coverage unavailable',
+  'Please reschedule dates',
+];
+
+const getInclusiveDaysIST = (startStr, endStr) => {
+  if (!startStr || !endStr) return 0;
+  try {
+    const start = new Date(`${startStr}T00:00:00+05:30`);
+    const end = new Date(`${endStr}T00:00:00+05:30`);
+    if (isNaN(start.getTime()) || isNaN(end.getTime())) return 0;
+    const diff = Math.round((end - start) / (1000 * 60 * 60 * 24));
+    return Math.max(0, diff + 1);
+  } catch {
+    return 0;
+  }
+};
+
 export const AdminLeaves = () => {
-  const navigate = useNavigate();
-  const { theme } = useTheme();
+  const { theme, toggleDark } = useTheme();
   const { user } = useAuth();
   const dark = isDark(theme);
 
   const [leaves, setLeaves] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('pending');
+  const [searchQuery, setSearchQuery] = useState('');
   const [selectedLeave, setSelectedLeave] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // Theme helpers
-  const pageBg = dark ? THEME.dark.bg : THEME.greenBg;
-  const cardBg = dark ? THEME.dark.card : THEME.cardBg;
-  const textPrimary = dark ? THEME.dark.text : THEME.text;
-  const textSecondary = dark ? THEME.dark.textSecondary : THEME.textSecondary;
-  const textMuted = dark ? THEME.dark.textMuted : THEME.textMuted;
-  const border = dark ? THEME.dark.border : THEME.border;
-  const cardShadow = dark ? THEME.shadowDarkSm : THEME.shadowSm;
+  // Harmonized Slate/Navy Dark Theme Colors
+  const pageBg = dark ? '#0F172A' : '#F3F6F5';
+  const cardBg = dark ? '#1E293B' : '#FFFFFF';
+  const surfaceBg = dark ? '#0F172A' : '#F8FAFC';
+  const pillTrackBg = dark ? '#1E293B' : '#E2E8F0';
+  const pillActiveBg = dark ? '#334155' : '#FFFFFF';
+  const textPrimary = dark ? '#F8FAFC' : '#0F172A';
+  const textSecondary = dark ? '#CBD5E1' : '#475569';
+  const textMuted = dark ? '#94A3B8' : '#64748B';
+  const border = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.07)';
+  const cardShadow = dark
+    ? '0 8px 24px rgba(2, 6, 23, 0.45)'
+    : '0 4px 20px rgba(15, 23, 42, 0.04)';
 
   // ============================================
   // FETCH
@@ -58,7 +86,7 @@ export const AdminLeaves = () => {
 
       const { data: employeesData, error: employeesError } = await supabase
         .from('employees')
-        .select('id, name, employee_id, email');
+        .select('id, name, employee_id, email, department');
 
       if (employeesError) throw employeesError;
 
@@ -95,7 +123,6 @@ export const AdminLeaves = () => {
         .eq('email', user.email)
         .maybeSingle();
 
-      // ✅ FIX: check both error AND null
       if (adminError || !adminData) {
         toast.error('Could not find admin record');
         setSubmitting(false);
@@ -119,7 +146,6 @@ export const AdminLeaves = () => {
         .eq('id', leave.employee_id)
         .single();
 
-      // ✅ FIX: IST-safe date iteration — no UTC+5.5h tricks
       let markedCount = 0;
       let skippedCount = 0;
       let currentDate = leave.leave_start_date;
@@ -196,7 +222,6 @@ export const AdminLeaves = () => {
 
       if (error) throw error;
 
-      // ✅ FIX: IST-safe date iteration + accept any case variant of 'L'
       let removedCount = 0;
       let currentDate = selectedLeave.leave_start_date;
 
@@ -235,7 +260,6 @@ export const AdminLeaves = () => {
   // APPROVE REVOKE
   // ============================================
   const handleApproveRevoke = async (leave) => {
-    // ✅ FIX: use formatDate for friendly dates in the confirm dialog
     const confirmed = window.confirm(
       `Approve revoke for ${leave.employees?.name || 'employee'}?\n\nThis will delete their approved leave:\n${leave.leave_type}\nFrom ${formatDate(leave.leave_start_date)} to ${formatDate(leave.leave_end_date)}\n\nThis cannot be undone.`
     );
@@ -244,7 +268,6 @@ export const AdminLeaves = () => {
     try {
       setSubmitting(true);
 
-      // 1. Delete attendance records marked as 'L' for this leave
       let currentDate = leave.leave_start_date;
       while (currentDate <= leave.leave_end_date) {
         const { data: existingAtt } = await supabase
@@ -262,7 +285,6 @@ export const AdminLeaves = () => {
         currentDate = addDaysIST(currentDate, 1);
       }
 
-      // 2. Delete the leave request itself
       const { error } = await supabase
         .from('leave_requests')
         .delete()
@@ -281,7 +303,7 @@ export const AdminLeaves = () => {
   };
 
   // ============================================
-  // ✅ NEW: DECLINE REVOKE
+  // DECLINE REVOKE
   // ============================================
   const handleDeclineRevoke = async (leave) => {
     const confirmed = window.confirm(
@@ -313,22 +335,119 @@ export const AdminLeaves = () => {
   };
 
   // ============================================
-  // FILTERS
+  // FILTERS & METRICS
   // ============================================
-  const getFilteredLeaves = () => {
-    if (filter === 'all') return leaves;
-    if (filter === 'revoke')
-      return leaves.filter((l) => l.status === 'Revoke Requested');
-    return leaves.filter((l) => l.status?.toLowerCase() === filter);
-  };
+  const todayIST = getTodayIST();
 
-  const filteredLeaves = getFilteredLeaves();
   const pendingCount = leaves.filter((l) => l.status === 'Pending').length;
   const approvedCount = leaves.filter((l) => l.status === 'Approved').length;
   const rejectedCount = leaves.filter((l) => l.status === 'Rejected').length;
   const revokeCount = leaves.filter(
     (l) => l.status === 'Revoke Requested'
   ).length;
+  const onLeaveTodayCount = leaves.filter(
+    (l) =>
+      l.status === 'Approved' &&
+      l.leave_start_date &&
+      l.leave_end_date &&
+      l.leave_start_date <= todayIST &&
+      l.leave_end_date >= todayIST
+  ).length;
+
+  const filteredLeaves = useMemo(() => {
+    let base = leaves;
+    if (filter === 'revoke') {
+      base = leaves.filter((l) => l.status === 'Revoke Requested');
+    } else if (filter === 'today') {
+      base = leaves.filter(
+        (l) =>
+          l.status === 'Approved' &&
+          l.leave_start_date &&
+          l.leave_end_date &&
+          l.leave_start_date <= todayIST &&
+          l.leave_end_date >= todayIST
+      );
+    } else if (filter !== 'all') {
+      base = leaves.filter((l) => l.status?.toLowerCase() === filter);
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return base;
+
+    return base.filter((l) => {
+      const empName = (l.employees?.name || '').toLowerCase();
+      const empId = (l.employees?.employee_id || '').toLowerCase();
+      const leaveType = (l.leave_type || '').toLowerCase();
+      const reason = (l.reason || '').toLowerCase();
+      return (
+        empName.includes(q) ||
+        empId.includes(q) ||
+        leaveType.includes(q) ||
+        reason.includes(q)
+      );
+    });
+  }, [leaves, filter, searchQuery, todayIST]);
+
+  // ============================================
+  // EXPORT CSV
+  // ============================================
+  const handleExportCSV = () => {
+    if (filteredLeaves.length === 0) {
+      toast.error('No leave records to export');
+      return;
+    }
+
+    const headers = [
+      'Employee ID',
+      'Employee Name',
+      'Leave Type',
+      'Start Date',
+      'End Date',
+      'Days',
+      'Status',
+      'Reason',
+      'Rejection Reason',
+    ];
+
+    const escapeCsv = (val) => {
+      const str = String(val ?? '');
+      if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
+    };
+
+    const rows = filteredLeaves.map((l) => [
+      l.employees?.employee_id || '',
+      l.employees?.name || '',
+      l.leave_type || '',
+      l.leave_start_date || '',
+      l.leave_end_date || '',
+      getInclusiveDaysIST(l.leave_start_date, l.leave_end_date),
+      l.status || '',
+      l.reason || '',
+      l.rejection_reason || '',
+    ]);
+
+    const csvContent =
+      'data:text/csv;charset=utf-8,' +
+      [
+        headers.map(escapeCsv).join(','),
+        ...rows.map((r) => r.map(escapeCsv).join(',')),
+      ].join('\n');
+
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute(
+      'download',
+      `VEC_Leaves_${filter}_${todayIST}.csv`
+    );
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    toast.success(`Exported ${filteredLeaves.length} leave record(s)`);
+  };
 
   // ============================================
   // LOADING
@@ -380,40 +499,63 @@ export const AdminLeaves = () => {
         fontFamily: THEME.font,
       }}
     >
-      {/* HEADER */}
-      <div style={{ padding: '16px 16px 8px' }}>
+      {/* ============================================
+          VEC LOGO-HARMONIZED BOTANICAL IVORY & FOREST HERO HEADER
+         ============================================ */}
+      <div style={{ padding: '14px 16px 14px' }}>
         <div
           style={{
             background: dark
-              ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)'
-              : 'linear-gradient(135deg, #FFFFFF 0%, #F0FDF4 100%)',
-            borderRadius: THEME.radius2xl,
-            padding: '22px 20px 20px',
-            boxShadow: dark ? THEME.shadowDark : THEME.shadowLg,
-            border: `1px solid ${dark ? 'rgba(255,255,255,0.05)' : '#E6F5EE'}`,
+              ? 'linear-gradient(145deg, #1E293B 0%, #143326 65%, #1A4231 100%)'
+              : 'linear-gradient(145deg, #FFFFFF 0%, #F4FBF6 55%, #E6F7EC 100%)',
+            borderRadius: '26px',
+            padding: '20px 20px 18px',
+            boxShadow: dark
+              ? '0 16px 36px rgba(2, 6, 23, 0.55)'
+              : '0 14px 32px rgba(22, 101, 52, 0.11)',
+            border: dark
+              ? '1px solid rgba(134, 239, 172, 0.22)'
+              : '1.5px solid #BBF7D0',
             position: 'relative',
             overflow: 'hidden',
           }}
         >
+          {/* Top Lime-to-Forest Signature Accent Bar */}
           <div
             style={{
               position: 'absolute',
-              top: -60,
-              right: -60,
-              width: '160px',
-              height: '160px',
-              borderRadius: '50%',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: '4px',
               background:
-                'radial-gradient(circle, rgba(16,185,129,0.15) 0%, transparent 70%)',
+                'linear-gradient(90deg, #65A30D 0%, #22C55E 50%, #15803D 100%)',
               pointerEvents: 'none',
             }}
           />
 
+          {/* Subtle Leaf-Green Corner Glow */}
+          <div
+            style={{
+              position: 'absolute',
+              top: -55,
+              right: -45,
+              width: '175px',
+              height: '175px',
+              borderRadius: '50%',
+              background: dark
+                ? 'radial-gradient(circle, rgba(74, 222, 128, 0.14) 0%, transparent 70%)'
+                : 'radial-gradient(circle, rgba(34, 197, 94, 0.15) 0%, transparent 70%)',
+              pointerEvents: 'none',
+            }}
+          />
+
+          {/* Top Brand Row */}
           <div
             style={{
               display: 'flex',
               justifyContent: 'space-between',
-              alignItems: 'flex-start',
+              alignItems: 'center',
               marginBottom: '14px',
               position: 'relative',
               zIndex: 1,
@@ -422,66 +564,160 @@ export const AdminLeaves = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
               <div
                 style={{
-                  width: '52px',
-                  height: '52px',
-                  borderRadius: THEME.radiusMd,
-                  background: dark ? '#0F172A' : '#FFFFFF',
+                  width: '48px',
+                  height: '48px',
+                  borderRadius: '15px',
+                  background: '#FFFFFF',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  boxShadow: '0 4px 12px rgba(16,185,129,0.15)',
-                  border: '1px solid #D1FAE5',
+                  boxShadow: dark
+                    ? '0 4px 14px rgba(0, 0, 0, 0.35)'
+                    : '0 6px 16px rgba(22, 101, 52, 0.12)',
+                  border: dark
+                    ? '1px solid rgba(134, 239, 172, 0.3)'
+                    : '1.5px solid #DCFCE7',
                   overflow: 'hidden',
+                  flexShrink: 0,
                 }}
               >
                 <img
                   src="/vision-earth-logo.png"
                   alt="Vision Earth"
-                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                  style={{ width: '90%', height: '90%', objectFit: 'contain' }}
                 />
               </div>
               <div>
                 <div
                   style={{
-                    fontSize: '16px',
-                    fontWeight: 800,
-                    color: textPrimary,
+                    fontSize: '15px',
+                    fontWeight: 900,
+                    color: dark ? '#F8FAFC' : '#14532D',
                     letterSpacing: '0.5px',
-                    lineHeight: 1.1,
+                    lineHeight: 1.15,
                   }}
                 >
-                  LEAVE
+                  LEAVE APPROVALS
                 </div>
                 <div
                   style={{
-                    fontSize: '10px',
-                    fontWeight: 700,
-                    color: THEME.primary,
-                    letterSpacing: '3px',
+                    fontSize: '9.5px',
+                    fontWeight: 800,
+                    color: dark ? '#4ADE80' : '#16A34A',
+                    letterSpacing: '2.3px',
                     marginTop: '3px',
                   }}
                 >
-                  APPROVALS
+                  ADMIN CONTROL
                 </div>
               </div>
             </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={fetchLeaves}
+                title="Refresh leave requests"
+                aria-label="Refresh leave requests"
+                style={{
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: '12px',
+                  border: `1px solid ${
+                    dark ? 'rgba(74, 222, 128, 0.28)' : '#BBF7D0'
+                  }`,
+                  background: dark ? 'rgba(34, 197, 94, 0.14)' : '#F0FDF4',
+                  color: dark ? '#4ADE80' : '#15803D',
+                  fontSize: '15px',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                🔄
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleDark}
+                aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+                style={{
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: '12px',
+                  border: `1px solid ${
+                    dark ? 'rgba(148, 163, 184, 0.25)' : '#FDE68A'
+                  }`,
+                  background: dark
+                    ? 'rgba(255, 255, 255, 0.08)'
+                    : 'linear-gradient(135deg, #FEF9C3, #FEF08A)',
+                  fontSize: '15px',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {dark ? '☀️' : '🌙'}
+              </button>
+            </div>
           </div>
 
+          {/* Bottom Subtitle & Export CSV Pill */}
           <div
             style={{
-              fontSize: '11px',
-              color: textMuted,
-              fontWeight: 500,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+              padding: '8px 12px',
+              background: dark
+                ? 'rgba(15, 23, 42, 0.45)'
+                : 'rgba(220, 252, 231, 0.65)',
+              borderRadius: '12px',
+              border: dark
+                ? '1px solid rgba(74, 222, 128, 0.18)'
+                : '1px solid #BBF7D0',
               position: 'relative',
               zIndex: 1,
             }}
           >
-            📋 Review and manage leave requests
+            <span
+              style={{
+                fontSize: '11px',
+                color: dark ? '#BBF7D0' : '#14532D',
+                fontWeight: 600,
+              }}
+            >
+              📋 {onLeaveTodayCount} on approved leave today
+            </span>
+            <button
+              type="button"
+              onClick={handleExportCSV}
+              title="Export filtered leaves to CSV"
+              style={{
+                fontSize: '10px',
+                fontWeight: 800,
+                color: dark ? '#4ADE80' : '#15803D',
+                background: dark ? 'rgba(15, 23, 42, 0.55)' : '#FFFFFF',
+                padding: '3px 9px',
+                borderRadius: '999px',
+                border: dark
+                  ? '1px solid rgba(74, 222, 128, 0.25)'
+                  : '1px solid #BBF7D0',
+                whiteSpace: 'nowrap',
+                cursor: 'pointer',
+                fontFamily: THEME.font,
+              }}
+            >
+              📥 Export CSV
+            </button>
           </div>
         </div>
       </div>
 
-      {/* STATS */}
+      {/* CLICKABLE STATS MATRIX */}
       <div style={{ padding: '0 16px 12px' }}>
         <div
           style={{
@@ -491,47 +727,126 @@ export const AdminLeaves = () => {
           }}
         >
           {[
-            { value: pendingCount, label: 'Pending', color: THEME.amber },
-            { value: approvedCount, label: 'Approved', color: THEME.primary },
-            { value: rejectedCount, label: 'Rejected', color: THEME.red },
-            { value: revokeCount, label: 'Revoke', color: THEME.orange },
-          ].map((stat, idx) => (
-            <div
-              key={idx}
+            { key: 'pending', value: pendingCount, label: 'Pending', color: '#F59E0B' },
+            { key: 'approved', value: approvedCount, label: 'Approved', color: '#16A34A' },
+            { key: 'rejected', value: rejectedCount, label: 'Rejected', color: '#EF4444' },
+            { key: 'revoke', value: revokeCount, label: 'Revoke', color: '#F97316' },
+          ].map((stat) => {
+            const active = filter === stat.key;
+            return (
+              <button
+                key={stat.key}
+                type="button"
+                onClick={() => setFilter(stat.key)}
+                style={{
+                  background: cardBg,
+                  borderRadius: '15px',
+                  padding: '12px 6px 10px',
+                  textAlign: 'center',
+                  border: `1.5px solid ${active ? stat.color : border}`,
+                  boxShadow: cardShadow,
+                  cursor: 'pointer',
+                  fontFamily: THEME.font,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                }}
+              >
+                <div
+                  style={{
+                    width: '18px',
+                    height: '3px',
+                    borderRadius: '999px',
+                    background: stat.color,
+                    marginBottom: '7px',
+                  }}
+                />
+                <div
+                  style={{
+                    fontSize: '21px',
+                    fontWeight: 900,
+                    color: textPrimary,
+                    lineHeight: 1,
+                    letterSpacing: '-0.5px',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  {stat.value}
+                </div>
+                <div
+                  style={{
+                    fontSize: '9px',
+                    fontWeight: 800,
+                    color: stat.color,
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.4px',
+                    marginTop: '4px',
+                  }}
+                >
+                  {stat.label}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* SEARCH BAR */}
+      <div style={{ padding: '0 16px 10px' }}>
+        <div style={{ position: 'relative' }}>
+          <span
+            style={{
+              position: 'absolute',
+              left: '14px',
+              top: '50%',
+              transform: 'translateY(-50%)',
+              fontSize: '13px',
+              pointerEvents: 'none',
+            }}
+          >
+            🔍
+          </span>
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search employee name, ID, leave type, reason..."
+            style={{
+              width: '100%',
+              padding: '11px 36px 11px 38px',
+              borderRadius: '14px',
+              border: `1px solid ${border}`,
+              background: cardBg,
+              color: textPrimary,
+              fontSize: '12.5px',
+              fontWeight: 600,
+              outline: 'none',
+              fontFamily: THEME.font,
+              boxSizing: 'border-box',
+              boxShadow: cardShadow,
+            }}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
               style={{
-                background: cardBg,
-                borderRadius: THEME.radiusMd,
-                padding: '12px 8px',
-                textAlign: 'center',
-                border: `1px solid ${border}`,
-                boxShadow: cardShadow,
+                position: 'absolute',
+                right: '10px',
+                top: '50%',
+                transform: 'translateY(-50%)',
+                background: 'none',
+                border: 'none',
+                color: textMuted,
+                fontSize: '13px',
+                cursor: 'pointer',
+                padding: '4px',
               }}
             >
-              <div
-                style={{
-                  fontSize: '22px',
-                  fontWeight: 800,
-                  color: stat.color,
-                  lineHeight: 1,
-                  letterSpacing: '-0.5px',
-                }}
-              >
-                {stat.value}
-              </div>
-              <div
-                style={{
-                  fontSize: '9px',
-                  fontWeight: 700,
-                  color: textMuted,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.4px',
-                  marginTop: '4px',
-                }}
-              >
-                {stat.label}
-              </div>
-            </div>
-          ))}
+              ✕
+            </button>
+          )}
         </div>
       </div>
 
@@ -542,9 +857,10 @@ export const AdminLeaves = () => {
             display: 'flex',
             gap: '4px',
             padding: '4px',
-            background: dark ? 'rgba(255,255,255,0.03)' : '#F1F5F9',
+            background: pillTrackBg,
             borderRadius: THEME.radiusPill,
-            border: `1px solid ${dark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)'}`,
+            border: `1px solid ${border}`,
+            overflowX: 'auto',
           }}
         >
           {[
@@ -552,6 +868,7 @@ export const AdminLeaves = () => {
             { key: 'approved', label: 'Approved', count: approvedCount },
             { key: 'rejected', label: 'Rejected', count: rejectedCount },
             { key: 'revoke', label: 'Revoke', count: revokeCount },
+            { key: 'today', label: 'Today', count: onLeaveTodayCount },
             { key: 'all', label: 'All', count: leaves.length },
           ].map((v) => {
             const active = filter === v.key;
@@ -561,32 +878,29 @@ export const AdminLeaves = () => {
                 onClick={() => setFilter(v.key)}
                 style={{
                   flex: 1,
-                  padding: '8px 2px',
+                  padding: '8px 6px',
                   borderRadius: THEME.radiusPill,
                   border: 'none',
-                  background: active
-                    ? dark
-                      ? '#1E293B'
-                      : '#FFFFFF'
-                    : 'transparent',
-                  color: active ? THEME.primary : textSecondary,
+                  background: active ? pillActiveBg : 'transparent',
+                  color: active ? '#16A34A' : textSecondary,
                   fontWeight: active ? 800 : 600,
-                  fontSize: '9px',
+                  fontSize: '9.5px',
                   cursor: 'pointer',
                   transition: 'all 0.2s ease',
-                  boxShadow: active ? '0 2px 6px rgba(0,0,0,0.06)' : 'none',
+                  boxShadow: active ? '0 2px 6px rgba(0,0,0,0.12)' : 'none',
                   fontFamily: THEME.font,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: '3px',
+                  whiteSpace: 'nowrap',
                 }}
               >
                 {v.label}
                 {v.count > 0 && (
                   <span
                     style={{
-                      background: active ? THEME.primary : 'transparent',
+                      background: active ? '#16A34A' : 'transparent',
                       color: active ? '#FFFFFF' : textMuted,
                       padding: '0 5px',
                       borderRadius: '8px',
@@ -626,7 +940,7 @@ export const AdminLeaves = () => {
                 margin: 0,
               }}
             >
-              No {filter} leave requests
+              No {filter === 'today' ? 'active' : filter} leave requests
             </p>
           </div>
         ) : (
@@ -635,6 +949,14 @@ export const AdminLeaves = () => {
             const statusLabel = getStatusLabel(leave.status);
             const isPending = leave.status === 'Pending';
             const isRevokeRequested = leave.status === 'Revoke Requested';
+            const totalDays = getInclusiveDaysIST(
+              leave.leave_start_date,
+              leave.leave_end_date
+            );
+            const isActiveToday =
+              leave.status === 'Approved' &&
+              leave.leave_start_date <= todayIST &&
+              leave.leave_end_date >= todayIST;
 
             return (
               <div
@@ -671,7 +993,7 @@ export const AdminLeaves = () => {
                         width: '40px',
                         height: '40px',
                         borderRadius: '50%',
-                        background: `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                        background: 'linear-gradient(135deg, #16A34A, #15803D)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -679,7 +1001,7 @@ export const AdminLeaves = () => {
                         fontWeight: 800,
                         color: '#FFFFFF',
                         flexShrink: 0,
-                        boxShadow: '0 4px 10px rgba(16,185,129,0.3)',
+                        boxShadow: '0 4px 10px rgba(22, 163, 74, 0.3)',
                       }}
                     >
                       {leave.employees?.name?.charAt(0).toUpperCase() || '?'}
@@ -690,12 +1012,35 @@ export const AdminLeaves = () => {
                           fontSize: '13px',
                           fontWeight: 800,
                           color: textPrimary,
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
                         }}
                       >
-                        {leave.employees?.name || 'Unknown'}
+                        <span
+                          style={{
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {leave.employees?.name || 'Unknown'}
+                        </span>
+                        {isActiveToday && (
+                          <span
+                            style={{
+                              fontSize: '8.5px',
+                              fontWeight: 800,
+                              padding: '1px 6px',
+                              borderRadius: '6px',
+                              background: 'rgba(14, 165, 233, 0.14)',
+                              color: '#0EA5E9',
+                              flexShrink: 0,
+                            }}
+                          >
+                            TODAY
+                          </span>
+                        )}
                       </div>
                       <div
                         style={{
@@ -727,14 +1072,14 @@ export const AdminLeaves = () => {
                   </span>
                 </div>
 
-                {/* Date range */}
+                {/* Date range + Duration pill */}
                 <div
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     gap: '10px',
                     padding: '10px 12px',
-                    background: dark ? '#0F172A' : '#F8FAFC',
+                    background: surfaceBg,
                     borderRadius: THEME.radiusMd,
                     border: `1px solid ${border}`,
                     marginBottom: '10px',
@@ -789,6 +1134,21 @@ export const AdminLeaves = () => {
                       {formatDate(leave.leave_end_date)}
                     </div>
                   </div>
+                  {totalDays > 0 && (
+                    <div
+                      style={{
+                        padding: '4px 9px',
+                        borderRadius: '8px',
+                        background: dark ? 'rgba(22, 163, 74, 0.14)' : '#DCFCE7',
+                        color: dark ? '#4ADE80' : '#15803D',
+                        fontSize: '10px',
+                        fontWeight: 800,
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {totalDays} {totalDays === 1 ? 'day' : 'days'}
+                    </div>
+                  )}
                 </div>
 
                 {/* Reason */}
@@ -798,7 +1158,7 @@ export const AdminLeaves = () => {
                       fontSize: '11px',
                       color: textSecondary,
                       padding: '8px 12px',
-                      background: dark ? '#0F172A' : '#F8FAFC',
+                      background: surfaceBg,
                       borderRadius: '10px',
                       marginBottom: '10px',
                       border: `1px solid ${border}`,
@@ -862,9 +1222,9 @@ export const AdminLeaves = () => {
                         flex: 1,
                         padding: '11px',
                         borderRadius: THEME.radiusMd,
-                        border: `1px solid ${THEME.primary}30`,
-                        background: THEME.primary + '10',
-                        color: THEME.primary,
+                        border: '1px solid rgba(22, 163, 74, 0.3)',
+                        background: 'rgba(22, 163, 74, 0.1)',
+                        color: '#16A34A',
                         fontWeight: 800,
                         fontSize: '12px',
                         cursor: submitting ? 'not-allowed' : 'pointer',
@@ -893,12 +1253,13 @@ export const AdminLeaves = () => {
                         padding: '11px',
                         borderRadius: THEME.radiusMd,
                         border: 'none',
-                        background: `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                        background:
+                          'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
                         color: '#FFFFFF',
                         fontWeight: 800,
                         fontSize: '12px',
                         cursor: submitting ? 'not-allowed' : 'pointer',
-                        boxShadow: THEME.shadowGreen,
+                        boxShadow: '0 4px 14px rgba(22, 163, 74, 0.32)',
                         fontFamily: THEME.font,
                         display: 'flex',
                         alignItems: 'center',
@@ -956,7 +1317,7 @@ export const AdminLeaves = () => {
             alignItems: 'center',
             justifyContent: 'center',
             padding: '16px',
-            background: 'rgba(0,0,0,0.6)',
+            background: 'rgba(2, 6, 23, 0.72)',
             backdropFilter: 'blur(6px)',
             zIndex: 1000,
           }}
@@ -969,7 +1330,8 @@ export const AdminLeaves = () => {
               padding: '24px',
               maxWidth: '420px',
               width: '100%',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+              border: `1px solid ${border}`,
+              boxShadow: '0 20px 60px rgba(2, 6, 23, 0.55)',
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -1011,15 +1373,55 @@ export const AdminLeaves = () => {
               style={{
                 fontSize: '13px',
                 color: textSecondary,
-                marginBottom: '16px',
+                marginBottom: '12px',
                 lineHeight: 1.5,
               }}
             >
-              Rejecting leave for{' '}
+              Rejecting{' '}
+              <strong style={{ color: textPrimary }}>
+                {selectedLeave?.leave_type || 'leave'}
+              </strong>{' '}
+              for{' '}
               <strong style={{ color: textPrimary }}>
                 {selectedLeave?.employees?.name || 'employee'}
               </strong>
             </p>
+
+            {/* Quick Rejection Reason Chips */}
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '6px',
+                marginBottom: '12px',
+              }}
+            >
+              {QUICK_REJECT_REASONS.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => setRejectReason(chip)}
+                  style={{
+                    padding: '5px 10px',
+                    borderRadius: '8px',
+                    border: `1px solid ${
+                      rejectReason === chip ? THEME.red : border
+                    }`,
+                    background:
+                      rejectReason === chip
+                        ? 'rgba(239, 68, 68, 0.14)'
+                        : surfaceBg,
+                    color: rejectReason === chip ? THEME.red : textSecondary,
+                    fontSize: '10.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    fontFamily: THEME.font,
+                  }}
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
 
             <label
               style={{
@@ -1044,7 +1446,7 @@ export const AdminLeaves = () => {
                 padding: '12px 14px',
                 borderRadius: THEME.radiusMd,
                 border: `1px solid ${border}`,
-                background: cardBg,
+                background: surfaceBg,
                 color: textPrimary,
                 fontSize: '13px',
                 outline: 'none',
@@ -1087,7 +1489,7 @@ export const AdminLeaves = () => {
                   borderRadius: THEME.radiusMd,
                   border: 'none',
                   background: submitting
-                    ? '#94A3B8'
+                    ? '#64748B'
                     : `linear-gradient(135deg, ${THEME.red}, #DC2626)`,
                   color: '#FFFFFF',
                   fontWeight: 800,

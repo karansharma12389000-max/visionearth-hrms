@@ -1,16 +1,15 @@
 // src/pages/admin/AttendanceEditor.jsx
 //
-// Vision Earth HRMS — Admin Attendance Editor
+// Vision Earth HRMS — Executive Admin Attendance Editor
 //
-// ✅ Filter by Month, Year, Employee (with search)
-// ✅ Loads all records from `attendance` table
-// ✅ + Add Attendance button (with Date picker, Status, Time pickers, Map pin, Projects & Timeline sync)
+// ✅ VEC Logo-Harmonized Botanical Ivory & Forest-Emerald Hero Header + Dark Slate/Navy theme
+// ✅ Filter by Month, Year, Employee (with search + Prev/Next employee quick switcher)
+// ✅ Monthly Summary Strip + clickable Status Filter Pills
+// ✅ + Add Attendance button (with Date picker, Status, Quick Shift Presets, Time pickers, Map pin, Projects & Timeline sync)
 // ✅ Edit any record inline + save to DB (with duplicate-date safeguard on new entries)
-// ✅ Native time pickers for Check-In & Check-Out (prevents format errors) + auto working hours
-// ✅ Interactive Map Picker (search approx location + drag/click pin) for Check-In & Check-Out
+// ✅ One-tap "Same as Check-In" location copy + Interactive Map Picker (Leaflet + Nominatim)
 // ✅ Full Work Completed / Projects editor (project1..project6 + details)
 // ✅ Syncs `attendance` AND `check_in_out` tables so route timelines render identically to device check-ins
-// ✅ Delete record from DB + IST-anchored dates + Dark mode
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import toast from 'react-hot-toast';
@@ -25,7 +24,7 @@ import { THEME, isDark } from '../../utils/designTokens';
 // CONSTANTS
 // ============================================
 const STATUS_OPTIONS = [
-  { value: 'P', label: 'Present', color: '#10B981' },
+  { value: 'P', label: 'Present', color: '#16A34A' },
   { value: 'A', label: 'Absent', color: '#EF4444' },
   { value: 'D', label: 'Delayed', color: '#F59E0B' },
   { value: 'B', label: 'Beyond Delay', color: '#DC2626' },
@@ -33,10 +32,16 @@ const STATUS_OPTIONS = [
   { value: 'F', label: 'Forgot Out', color: '#F97316' },
 ];
 
+const SHIFT_PRESETS = [
+  { label: '09:30 – 18:30', inTime: '09:30', outTime: '18:30', status: 'P' },
+  { label: '10:00 – 19:00', inTime: '10:00', outTime: '19:00', status: 'P' },
+  { label: 'Half Day (4.5h)', inTime: '09:30', outTime: '14:00', status: 'P' },
+];
+
 const statusColor = (s) => {
   const map = {
-    P: '#10B981',
-    Present: '#10B981',
+    P: '#16A34A',
+    Present: '#16A34A',
     A: '#EF4444',
     Absent: '#EF4444',
     D: '#F59E0B',
@@ -86,12 +91,10 @@ const getDayName = (dateStr) => {
 // ============================================
 // TIME & GPS HELPERS
 // ============================================
-// Converts "09:15:00", "09:15 AM", or ISO timestamp -> "HH:mm" for <input type="time">
 const toTimeInputVal = (val) => {
   if (!val) return '';
   const s = String(val).trim();
 
-  // ISO timestamp -> IST HH:mm
   if (s.includes('T')) {
     const d = new Date(s);
     if (!isNaN(d.getTime())) {
@@ -103,11 +106,11 @@ const toTimeInputVal = (val) => {
           hour12: false,
         })
         .split(':');
-      if (parts.length >= 2) return `${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}`;
+      if (parts.length >= 2)
+        return `${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}`;
     }
   }
 
-  // 12-hour format "09:15 AM" / "6:30 pm"
   const ampmMatch = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)$/i);
   if (ampmMatch) {
     let h = parseInt(ampmMatch[1], 10);
@@ -118,7 +121,6 @@ const toTimeInputVal = (val) => {
     return `${String(h).padStart(2, '0')}:${m}`;
   }
 
-  // 24-hour format "09:15" or "09:15:00"
   const h24Match = s.match(/^(\d{1,2}):(\d{2})/);
   if (h24Match) {
     return `${String(parseInt(h24Match[1], 10)).padStart(2, '0')}:${h24Match[2]}`;
@@ -127,13 +129,11 @@ const toTimeInputVal = (val) => {
   return '';
 };
 
-// Formats "HH:mm" -> "HH:mm:00" for `attendance` table
 const toDbTimeString = (hhmm) => {
   if (!hhmm || !/^\d{2}:\d{2}$/.test(hhmm)) return null;
   return `${hhmm}:00`;
 };
 
-// Combines "YYYY-MM-DD" + "HH:mm" in IST -> UTC ISO string for `check_in_out` table
 const toISTTimestampISO = (dateStr, hhmm) => {
   if (!dateStr || !hhmm || !/^\d{2}:\d{2}$/.test(hhmm)) return null;
   const d = new Date(`${dateStr}T${hhmm}:00+05:30`);
@@ -232,7 +232,7 @@ const MapLocationPickerModal = ({
   const mapInstanceRef = useRef(null);
   const markerRef = useRef(null);
 
-  const defaultCoords = parseLatLng(initialGps) || { lat: 19.033, lng: 73.0297 }; // Navi Mumbai default
+  const defaultCoords = parseLatLng(initialGps) || { lat: 19.033, lng: 73.0297 };
   const [coords, setCoords] = useState(defaultCoords);
   const [addressText, setAddressText] = useState(initialAddress || '');
   const [searchQuery, setSearchQuery] = useState(initialAddress || '');
@@ -272,7 +272,6 @@ const MapLocationPickerModal = ({
         const L = await ensureLeafletLoaded();
         if (cancelled || !mapContainerRef.current) return;
 
-        // Clean any previous map instance
         if (mapInstanceRef.current) {
           mapInstanceRef.current.remove();
           mapInstanceRef.current = null;
@@ -293,7 +292,7 @@ const MapLocationPickerModal = ({
 
         const pinIcon = L.divIcon({
           className: 've-custom-pin',
-          html: `<div style="width:28px;height:28px;border-radius:50% 50% 50% 0;background:#10B981;border:3px solid #fff;transform:rotate(-45deg);box-shadow:0 4px 12px rgba(0,0,0,0.35);"></div>`,
+          html: `<div style="width:28px;height:28px;border-radius:50% 50% 50% 0;background:#16A34A;border:3px solid #fff;transform:rotate(-45deg);box-shadow:0 4px 12px rgba(0,0,0,0.35);"></div>`,
           iconSize: [28, 28],
           iconAnchor: [14, 28],
         });
@@ -360,7 +359,6 @@ const MapLocationPickerModal = ({
       if (!results || results.length === 0) {
         toast.error('No matching location found — try a broader area name');
       } else {
-        // Automatically jump map to top match so admin can fine-tune the pin
         const first = results[0];
         await updatePinnedLocation(parseFloat(first.lat), parseFloat(first.lon), true);
       }
@@ -379,7 +377,7 @@ const MapLocationPickerModal = ({
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(0,0,0,0.72)',
+        background: 'rgba(2, 6, 23, 0.72)',
         backdropFilter: 'blur(6px)',
         zIndex: 3000,
         display: 'flex',
@@ -398,7 +396,8 @@ const MapLocationPickerModal = ({
           width: '100%',
           maxHeight: '92vh',
           overflowY: 'auto',
-          boxShadow: '0 24px 64px rgba(0,0,0,0.45)',
+          border: `1px solid ${border}`,
+          boxShadow: '0 24px 64px rgba(2, 6, 23, 0.55)',
           fontFamily: THEME.font,
         }}
         onClick={(e) => e.stopPropagation()}
@@ -466,7 +465,7 @@ const MapLocationPickerModal = ({
               padding: '10px 14px',
               borderRadius: THEME.radiusMd,
               border: 'none',
-              background: THEME.primary,
+              background: 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
               color: '#FFFFFF',
               fontSize: '12px',
               fontWeight: 800,
@@ -551,7 +550,7 @@ const MapLocationPickerModal = ({
             padding: '10px 12px',
             borderRadius: THEME.radiusMd,
             background: dark ? '#0F172A' : '#F0FDF4',
-            border: `1px solid ${THEME.primary}40`,
+            border: '1px solid rgba(22, 163, 74, 0.35)',
             marginBottom: '12px',
           }}
         >
@@ -559,7 +558,7 @@ const MapLocationPickerModal = ({
             style={{
               fontSize: '10px',
               fontWeight: 800,
-              color: THEME.primary,
+              color: '#16A34A',
               textTransform: 'uppercase',
               marginBottom: '4px',
             }}
@@ -624,8 +623,8 @@ const MapLocationPickerModal = ({
               border: 'none',
               background:
                 resolvingAddr || !addressText
-                  ? '#94A3B8'
-                  : `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                  ? '#64748B'
+                  : 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
               color: '#FFFFFF',
               fontWeight: 800,
               fontSize: '13px',
@@ -645,7 +644,7 @@ const MapLocationPickerModal = ({
 // MAIN ADMIN ATTENDANCE EDITOR
 // ============================================
 export const AdminAttendanceEditor = () => {
-  const { theme } = useTheme();
+  const { theme, toggleDark } = useTheme();
   const { isAdmin } = useAuth();
   const dark = isDark(theme);
 
@@ -675,27 +674,30 @@ export const AdminAttendanceEditor = () => {
   const [showEmpDropdown, setShowEmpDropdown] = useState(false);
 
   const [records, setRecords] = useState([]);
+  const [statusFilter, setStatusFilter] = useState('ALL');
   const [loading, setLoading] = useState(false);
 
   const [editingRecord, setEditingRecord] = useState(null);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
 
-  // Map picker target: null | 'checkin' | 'checkout'
   const [mapPickerTarget, setMapPickerTarget] = useState(null);
 
   const dropdownRef = useRef(null);
 
   // ============================================
-  // THEME HELPERS
+  // HARMONIZED SLATE/NAVY & BOTANICAL THEME
   // ============================================
-  const pageBg = dark ? THEME.dark.bg : THEME.greenBg;
-  const cardBg = dark ? THEME.dark.card : THEME.cardBg;
-  const textPrimary = dark ? THEME.dark.text : THEME.text;
-  const textSecondary = dark ? THEME.dark.textSecondary : THEME.textSecondary;
-  const textMuted = dark ? THEME.dark.textMuted : THEME.textMuted;
-  const border = dark ? THEME.dark.border : THEME.border;
-  const cardShadow = dark ? THEME.shadowDarkSm : THEME.shadowSm;
+  const pageBg = dark ? '#0F172A' : '#F3F6F5';
+  const cardBg = dark ? '#1E293B' : '#FFFFFF';
+  const surfaceBg = dark ? '#0F172A' : '#F8FAFC';
+  const textPrimary = dark ? '#F8FAFC' : '#0F172A';
+  const textSecondary = dark ? '#CBD5E1' : '#475569';
+  const textMuted = dark ? '#94A3B8' : '#64748B';
+  const border = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.07)';
+  const cardShadow = dark
+    ? '0 8px 24px rgba(2, 6, 23, 0.45)'
+    : '0 4px 20px rgba(15, 23, 42, 0.04)';
 
   // ============================================
   // FETCH EMPLOYEES
@@ -767,12 +769,13 @@ export const AdminAttendanceEditor = () => {
   };
 
   useEffect(() => {
+    setStatusFilter('ALL');
     fetchRecords();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedEmployee?.id, month, year]);
 
   // ============================================
-  // FILTERED EMPLOYEE LIST
+  // FILTERED EMPLOYEE LIST & PREV/NEXT STEPPER
   // ============================================
   const filteredEmployees = useMemo(() => {
     const q = empSearch.trim().toLowerCase();
@@ -786,6 +789,38 @@ export const AdminAttendanceEditor = () => {
       })
       .slice(0, 50);
   }, [employees, empSearch]);
+
+  const currentEmpIndex = useMemo(() => {
+    if (!selectedEmployee?.id) return -1;
+    return employees.findIndex((e) => e.id === selectedEmployee.id);
+  }, [employees, selectedEmployee?.id]);
+
+  const handleStepEmployee = (delta) => {
+    if (employees.length === 0) return;
+    if (currentEmpIndex === -1) {
+      setSelectedEmployee(employees[0]);
+      return;
+    }
+    const nextIdx = (currentEmpIndex + delta + employees.length) % employees.length;
+    setSelectedEmployee(employees[nextIdx]);
+  };
+
+  // ============================================
+  // MONTHLY STATUS SUMMARY & FILTERED RECORDS
+  // ============================================
+  const statusSummary = useMemo(() => {
+    const counts = { P: 0, D: 0, B: 0, A: 0, L: 0, F: 0 };
+    records.forEach((r) => {
+      const code = statusShort(r.status);
+      if (counts[code] !== undefined) counts[code] += 1;
+    });
+    return counts;
+  }, [records]);
+
+  const visibleRecords = useMemo(() => {
+    if (statusFilter === 'ALL') return records;
+    return records.filter((r) => statusShort(r.status) === statusFilter);
+  }, [records, statusFilter]);
 
   // ============================================
   // OPEN ADD NEW ATTENDANCE MODAL
@@ -827,7 +862,6 @@ export const AdminAttendanceEditor = () => {
   // EDIT HANDLERS
   // ============================================
   const openEdit = async (record) => {
-    // Also fetch matching check_in_out row so locations/GPS are prefilled even if attendance row lacked them
     let cioRow = null;
     try {
       if (record.employee_id && record.attendance_date) {
@@ -852,7 +886,6 @@ export const AdminAttendanceEditor = () => {
     const outTime =
       toTimeInputVal(record.check_out_time) || toTimeInputVal(cioRow?.check_out_time);
 
-    // Build structured project list from project1..6 (fallback to legacy `project` column)
     const projectsList = [];
     for (let i = 1; i <= 6; i++) {
       const name = record[`project${i}`] || (i === 1 ? record.project || '' : '');
@@ -892,7 +925,6 @@ export const AdminAttendanceEditor = () => {
   const updateEditField = (key, value) => {
     setEditingRecord((prev) => {
       const next = { ...prev, [key]: value };
-      // Auto-recalculate working hours when time selector changes
       if (key === 'check_in_time' || key === 'check_out_time') {
         const calc = computeHoursBetween(next.check_in_time, next.check_out_time);
         if (calc !== null) {
@@ -900,6 +932,32 @@ export const AdminAttendanceEditor = () => {
         }
       }
       return next;
+    });
+  };
+
+  const applyShiftPreset = (preset) => {
+    const hours = computeHoursBetween(preset.inTime, preset.outTime);
+    setEditingRecord((prev) => ({
+      ...prev,
+      status: preset.status,
+      check_in_time: preset.inTime,
+      check_out_time: preset.outTime,
+      working_hours: hours ?? prev.working_hours,
+    }));
+  };
+
+  const copyCheckInToCheckOut = () => {
+    setEditingRecord((prev) => {
+      if (!prev?.check_in_location && !prev?.check_in_gps) {
+        toast.error('Pin Check-In location first');
+        return prev;
+      }
+      toast.success('Copied Check-In location to Check-Out');
+      return {
+        ...prev,
+        check_out_location: prev.check_in_location,
+        check_out_gps: prev.check_in_gps,
+      };
     });
   };
 
@@ -962,7 +1020,6 @@ export const AdminAttendanceEditor = () => {
     try {
       setSaving(true);
 
-      // 1. Build `attendance` payload (including project1..6 + details)
       const projectColumns = {};
       for (let i = 1; i <= 6; i++) {
         const item = cleanProjects[i - 1];
@@ -986,7 +1043,6 @@ export const AdminAttendanceEditor = () => {
       };
 
       if (editingRecord._isNew) {
-        // Check if a record already exists for this employee & date to avoid duplicates
         const { data: existingAtt, error: checkErr } = await supabase
           .from('attendance')
           .select('id')
@@ -1020,7 +1076,6 @@ export const AdminAttendanceEditor = () => {
         if (updateErr) throw updateErr;
       }
 
-      // 2. Sync `check_in_out` so EmployeeTimeline & AttendanceHistory draw the route line
       const isoCheckIn = toISTTimestampISO(
         editingRecord.attendance_date,
         editingRecord.check_in_time
@@ -1050,7 +1105,6 @@ export const AdminAttendanceEditor = () => {
             .eq('id', editingRecord._cioId);
           if (cioErr) console.warn('check_in_out update warning:', cioErr.message);
         } else {
-          // Check if a record exists for that day before inserting
           const dayStart = new Date(
             `${editingRecord.attendance_date}T00:00:00+05:30`
           ).toISOString();
@@ -1180,96 +1234,189 @@ export const AdminAttendanceEditor = () => {
         fontFamily: THEME.font,
       }}
     >
-      {/* HEADER */}
-      <div style={{ padding: '16px 16px 8px' }}>
+      {/* ============================================
+          VEC LOGO-HARMONIZED BOTANICAL IVORY & FOREST HERO HEADER
+         ============================================ */}
+      <div style={{ padding: '14px 16px 14px' }}>
         <div
           style={{
             background: dark
-              ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)'
-              : 'linear-gradient(135deg, #FFFFFF 0%, #F0FDF4 100%)',
-            borderRadius: THEME.radius2xl,
-            padding: '22px 20px 20px',
-            boxShadow: dark ? THEME.shadowDark : THEME.shadowLg,
-            border: `1px solid ${dark ? 'rgba(255,255,255,0.05)' : '#E6F5EE'}`,
+              ? 'linear-gradient(145deg, #1E293B 0%, #143326 65%, #1A4231 100%)'
+              : 'linear-gradient(145deg, #FFFFFF 0%, #F4FBF6 55%, #E6F7EC 100%)',
+            borderRadius: '26px',
+            padding: '20px 20px 18px',
+            boxShadow: dark
+              ? '0 16px 36px rgba(2, 6, 23, 0.55)'
+              : '0 14px 32px rgba(22, 101, 52, 0.11)',
+            border: dark
+              ? '1px solid rgba(134, 239, 172, 0.22)'
+              : '1.5px solid #BBF7D0',
             position: 'relative',
             overflow: 'hidden',
           }}
         >
+          {/* Top Lime-to-Forest Signature Accent Bar */}
           <div
             style={{
               position: 'absolute',
-              top: -60,
-              right: -60,
-              width: '160px',
-              height: '160px',
-              borderRadius: '50%',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: '4px',
               background:
-                'radial-gradient(circle, rgba(16,185,129,0.15) 0%, transparent 70%)',
+                'linear-gradient(90deg, #65A30D 0%, #22C55E 50%, #15803D 100%)',
               pointerEvents: 'none',
             }}
           />
+
+          {/* Subtle Leaf-Green Corner Glow */}
+          <div
+            style={{
+              position: 'absolute',
+              top: -55,
+              right: -45,
+              width: '175px',
+              height: '175px',
+              borderRadius: '50%',
+              background: dark
+                ? 'radial-gradient(circle, rgba(74, 222, 128, 0.14) 0%, transparent 70%)'
+                : 'radial-gradient(circle, rgba(34, 197, 94, 0.15) 0%, transparent 70%)',
+              pointerEvents: 'none',
+            }}
+          />
+
+          {/* Top Brand Row */}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '14px',
+              position: 'relative',
+              zIndex: 1,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div
+                style={{
+                  width: '48px',
+                  height: '48px',
+                  borderRadius: '15px',
+                  background: '#FFFFFF',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  boxShadow: dark
+                    ? '0 4px 14px rgba(0, 0, 0, 0.35)'
+                    : '0 6px 16px rgba(22, 101, 52, 0.12)',
+                  border: dark
+                    ? '1px solid rgba(134, 239, 172, 0.3)'
+                    : '1.5px solid #DCFCE7',
+                  overflow: 'hidden',
+                  flexShrink: 0,
+                }}
+              >
+                <img
+                  src="/vision-earth-logo.png"
+                  alt="Vision Earth"
+                  style={{ width: '90%', height: '90%', objectFit: 'contain' }}
+                />
+              </div>
+              <div>
+                <div
+                  style={{
+                    fontSize: '15px',
+                    fontWeight: 900,
+                    color: dark ? '#F8FAFC' : '#14532D',
+                    letterSpacing: '0.5px',
+                    lineHeight: 1.15,
+                  }}
+                >
+                  ATTENDANCE EDITOR
+                </div>
+                <div
+                  style={{
+                    fontSize: '9.5px',
+                    fontWeight: 800,
+                    color: dark ? '#4ADE80' : '#16A34A',
+                    letterSpacing: '2.3px',
+                    marginTop: '3px',
+                  }}
+                >
+                  ADMIN CONTROL TOOL
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleDark}
+              aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+              style={{
+                width: '38px',
+                height: '38px',
+                borderRadius: '12px',
+                border: `1px solid ${
+                  dark ? 'rgba(148, 163, 184, 0.25)' : '#FDE68A'
+                }`,
+                background: dark
+                  ? 'rgba(255, 255, 255, 0.08)'
+                  : 'linear-gradient(135deg, #FEF9C3, #FEF08A)',
+                fontSize: '15px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {dark ? '☀️' : '🌙'}
+            </button>
+          </div>
+
+          {/* Bottom Subtitle Strip */}
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '12px',
+              justifyContent: 'space-between',
+              gap: '8px',
+              padding: '8px 12px',
+              background: dark
+                ? 'rgba(15, 23, 42, 0.45)'
+                : 'rgba(220, 252, 231, 0.65)',
+              borderRadius: '12px',
+              border: dark
+                ? '1px solid rgba(74, 222, 128, 0.18)'
+                : '1px solid #BBF7D0',
               position: 'relative',
               zIndex: 1,
             }}
           >
-            <div
+            <span
               style={{
-                width: '52px',
-                height: '52px',
-                borderRadius: THEME.radiusMd,
-                background: dark ? '#0F172A' : '#FFFFFF',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                boxShadow: '0 4px 12px rgba(16,185,129,0.15)',
-                border: '1px solid #D1FAE5',
-                overflow: 'hidden',
-                fontSize: '22px',
+                fontSize: '11px',
+                color: dark ? '#BBF7D0' : '#14532D',
+                fontWeight: 600,
               }}
             >
-              ✏️
-            </div>
-            <div>
-              <div
-                style={{
-                  fontSize: '16px',
-                  fontWeight: 800,
-                  color: textPrimary,
-                  letterSpacing: '0.5px',
-                  lineHeight: 1.1,
-                }}
-              >
-                ATTENDANCE EDITOR
-              </div>
-              <div
-                style={{
-                  fontSize: '10px',
-                  fontWeight: 700,
-                  color: THEME.primary,
-                  letterSpacing: '3px',
-                  marginTop: '3px',
-                }}
-              >
-                ADMIN TOOL
-              </div>
-            </div>
-          </div>
-          <div
-            style={{
-              fontSize: '11px',
-              color: textMuted,
-              marginTop: '12px',
-              fontWeight: 500,
-              position: 'relative',
-              zIndex: 1,
-            }}
-          >
-            Pick employee → add, edit time, map pin, work completed or delete
+              ✏️ Add, edit shifts, GPS pins & route timelines
+            </span>
+            <span
+              style={{
+                fontSize: '10px',
+                fontWeight: 800,
+                color: dark ? '#4ADE80' : '#15803D',
+                background: dark ? 'rgba(15, 23, 42, 0.55)' : '#FFFFFF',
+                padding: '3px 9px',
+                borderRadius: '999px',
+                border: dark
+                  ? '1px solid rgba(74, 222, 128, 0.25)'
+                  : '1px solid #BBF7D0',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {getMonthName(month).slice(0, 3)} {year}
+            </span>
           </div>
         </div>
       </div>
@@ -1286,7 +1433,7 @@ export const AdminAttendanceEditor = () => {
         >
           <select
             value={month}
-            onChange={(e) => setMonth(parseInt(e.target.value))}
+            onChange={(e) => setMonth(parseInt(e.target.value, 10))}
             style={selectStyle({ cardBg, textPrimary, border })}
           >
             {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
@@ -1297,7 +1444,7 @@ export const AdminAttendanceEditor = () => {
           </select>
           <select
             value={year}
-            onChange={(e) => setYear(parseInt(e.target.value))}
+            onChange={(e) => setYear(parseInt(e.target.value, 10))}
             style={selectStyle({ cardBg, textPrimary, border })}
           >
             {Array.from({ length: 5 }, (_, i) => _istYear - i).map((y) => (
@@ -1308,182 +1455,277 @@ export const AdminAttendanceEditor = () => {
           </select>
         </div>
 
-        {/* Employee search dropdown */}
-        <div ref={dropdownRef} style={{ position: 'relative' }}>
-          <div
-            onClick={() => setShowEmpDropdown((v) => !v)}
-            style={{
-              width: '100%',
-              padding: '12px 14px',
-              borderRadius: THEME.radiusMd,
-              border: `1px solid ${border}`,
-              background: cardBg,
-              color: textPrimary,
-              fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              boxSizing: 'border-box',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '8px',
-            }}
-          >
-            <span
-              style={{
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-                flex: 1,
-              }}
-            >
-              {selectedEmployee
-                ? `${selectedEmployee.name} (${selectedEmployee.employee_id})`
-                : '👤 Select employee…'}
-            </span>
-            <span style={{ color: textMuted, fontSize: '12px' }}>
-              {showEmpDropdown ? '▲' : '▼'}
-            </span>
-          </div>
-
-          {showEmpDropdown && (
+        {/* Employee search dropdown + Prev/Next quick stepper */}
+        <div style={{ display: 'flex', gap: '6px', alignItems: 'stretch' }}>
+          <div ref={dropdownRef} style={{ position: 'relative', flex: 1, minWidth: 0 }}>
             <div
+              onClick={() => setShowEmpDropdown((v) => !v)}
               style={{
-                position: 'absolute',
-                top: 'calc(100% + 6px)',
-                left: 0,
-                right: 0,
-                background: cardBg,
-                border: `1px solid ${border}`,
+                width: '100%',
+                padding: '12px 14px',
                 borderRadius: THEME.radiusMd,
-                boxShadow: '0 12px 32px rgba(0,0,0,0.25)',
-                zIndex: 50,
-                maxHeight: '320px',
+                border: `1px solid ${border}`,
+                background: cardBg,
+                color: textPrimary,
+                fontSize: '13px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                boxSizing: 'border-box',
                 display: 'flex',
-                flexDirection: 'column',
-                overflow: 'hidden',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
               }}
             >
-              <div style={{ padding: '8px', borderBottom: `1px solid ${border}` }}>
-                <input
-                  autoFocus
-                  type="text"
-                  placeholder="🔍 Search name, ID, department…"
-                  value={empSearch}
-                  onChange={(e) => setEmpSearch(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '10px 12px',
-                    borderRadius: '10px',
-                    border: `1px solid ${border}`,
-                    background: dark ? '#0F172A' : '#F8FAFC',
-                    color: textPrimary,
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    outline: 'none',
-                    fontFamily: THEME.font,
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-              <div style={{ overflowY: 'auto', flex: 1 }}>
-                {filteredEmployees.length === 0 ? (
-                  <div
+              <span
+                style={{
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  flex: 1,
+                }}
+              >
+                {selectedEmployee
+                  ? `${selectedEmployee.name} (${selectedEmployee.employee_id})`
+                  : '👤 Select employee…'}
+              </span>
+              <span style={{ color: textMuted, fontSize: '12px' }}>
+                {showEmpDropdown ? '▲' : '▼'}
+              </span>
+            </div>
+
+            {showEmpDropdown && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 'calc(100% + 6px)',
+                  left: 0,
+                  right: 0,
+                  background: cardBg,
+                  border: `1px solid ${border}`,
+                  borderRadius: THEME.radiusMd,
+                  boxShadow: '0 12px 32px rgba(0,0,0,0.28)',
+                  zIndex: 50,
+                  maxHeight: '320px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  overflow: 'hidden',
+                }}
+              >
+                <div style={{ padding: '8px', borderBottom: `1px solid ${border}` }}>
+                  <input
+                    autoFocus
+                    type="text"
+                    placeholder="🔍 Search name, ID, department…"
+                    value={empSearch}
+                    onChange={(e) => setEmpSearch(e.target.value)}
                     style={{
-                      padding: '20px',
-                      textAlign: 'center',
-                      color: textMuted,
+                      width: '100%',
+                      padding: '10px 12px',
+                      borderRadius: '10px',
+                      border: `1px solid ${border}`,
+                      background: surfaceBg,
+                      color: textPrimary,
                       fontSize: '12px',
+                      fontWeight: 600,
+                      outline: 'none',
+                      fontFamily: THEME.font,
+                      boxSizing: 'border-box',
                     }}
-                  >
-                    No employees found
-                  </div>
-                ) : (
-                  filteredEmployees.map((emp) => {
-                    const isSel = selectedEmployee?.id === emp.id;
-                    return (
-                      <div
-                        key={emp.id}
-                        onClick={() => {
-                          setSelectedEmployee(emp);
-                          setShowEmpDropdown(false);
-                          setEmpSearch('');
-                        }}
-                        style={{
-                          padding: '11px 14px',
-                          cursor: 'pointer',
-                          borderBottom: `1px solid ${border}`,
-                          background: isSel
-                            ? 'rgba(16,185,129,0.12)'
-                            : 'transparent',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '10px',
-                        }}
-                        onMouseEnter={(e) => {
-                          if (!isSel)
-                            e.currentTarget.style.background = dark
-                              ? 'rgba(255,255,255,0.04)'
-                              : '#F8FAFC';
-                        }}
-                        onMouseLeave={(e) => {
-                          if (!isSel)
-                            e.currentTarget.style.background = 'transparent';
-                        }}
-                      >
+                  />
+                </div>
+                <div style={{ overflowY: 'auto', flex: 1 }}>
+                  {filteredEmployees.length === 0 ? (
+                    <div
+                      style={{
+                        padding: '20px',
+                        textAlign: 'center',
+                        color: textMuted,
+                        fontSize: '12px',
+                      }}
+                    >
+                      No employees found
+                    </div>
+                  ) : (
+                    filteredEmployees.map((emp) => {
+                      const isSel = selectedEmployee?.id === emp.id;
+                      return (
                         <div
+                          key={emp.id}
+                          onClick={() => {
+                            setSelectedEmployee(emp);
+                            setShowEmpDropdown(false);
+                            setEmpSearch('');
+                          }}
                           style={{
-                            width: '34px',
-                            height: '34px',
-                            borderRadius: '50%',
-                            background: `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
-                            color: '#FFFFFF',
+                            padding: '11px 14px',
+                            cursor: 'pointer',
+                            borderBottom: `1px solid ${border}`,
+                            background: isSel
+                              ? 'rgba(22, 163, 74, 0.14)'
+                              : 'transparent',
                             display: 'flex',
                             alignItems: 'center',
-                            justifyContent: 'center',
-                            fontWeight: 800,
-                            fontSize: '13px',
-                            flexShrink: 0,
+                            gap: '10px',
+                          }}
+                          onMouseEnter={(e) => {
+                            if (!isSel)
+                              e.currentTarget.style.background = dark
+                                ? 'rgba(255,255,255,0.04)'
+                                : '#F8FAFC';
+                          }}
+                          onMouseLeave={(e) => {
+                            if (!isSel)
+                              e.currentTarget.style.background = 'transparent';
                           }}
                         >
-                          {emp.name?.charAt(0).toUpperCase() || '?'}
-                        </div>
-                        <div style={{ flex: 1, minWidth: 0 }}>
                           <div
                             style={{
-                              fontSize: '12px',
+                              width: '34px',
+                              height: '34px',
+                              borderRadius: '50%',
+                              background: 'linear-gradient(135deg, #16A34A, #15803D)',
+                              color: '#FFFFFF',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
                               fontWeight: 800,
-                              color: textPrimary,
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
+                              fontSize: '13px',
+                              flexShrink: 0,
                             }}
                           >
-                            {emp.name}
+                            {emp.name?.charAt(0).toUpperCase() || '?'}
                           </div>
-                          <div
-                            style={{
-                              fontSize: '10px',
-                              color: textMuted,
-                              fontWeight: 500,
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {emp.employee_id}
-                            {emp.department ? ` · ${emp.department}` : ''}
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div
+                              style={{
+                                fontSize: '12px',
+                                fontWeight: 800,
+                                color: textPrimary,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {emp.name}
+                            </div>
+                            <div
+                              style={{
+                                fontSize: '10px',
+                                color: textMuted,
+                                fontWeight: 500,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {emp.employee_id}
+                              {emp.department ? ` · ${emp.department}` : ''}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    );
-                  })
-                )}
+                      );
+                    })
+                  )}
+                </div>
               </div>
+            )}
+          </div>
+
+          {employees.length > 1 && (
+            <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
+              <button
+                type="button"
+                onClick={() => handleStepEmployee(-1)}
+                title="Previous Employee"
+                aria-label="Previous Employee"
+                style={{
+                  width: '38px',
+                  borderRadius: THEME.radiusMd,
+                  border: `1px solid ${border}`,
+                  background: cardBg,
+                  color: textPrimary,
+                  fontSize: '15px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  fontFamily: THEME.font,
+                }}
+              >
+                ‹
+              </button>
+              <button
+                type="button"
+                onClick={() => handleStepEmployee(1)}
+                title="Next Employee"
+                aria-label="Next Employee"
+                style={{
+                  width: '38px',
+                  borderRadius: THEME.radiusMd,
+                  border: `1px solid ${border}`,
+                  background: cardBg,
+                  color: textPrimary,
+                  fontSize: '15px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  fontFamily: THEME.font,
+                }}
+              >
+                ›
+              </button>
             </div>
           )}
         </div>
       </div>
+
+      {/* MONTHLY SUMMARY + CLICKABLE STATUS FILTER PILLS */}
+      {selectedEmployee && !loading && records.length > 0 && (
+        <div style={{ padding: '0 16px 12px' }}>
+          <div
+            style={{
+              display: 'flex',
+              gap: '6px',
+              overflowX: 'auto',
+              paddingBottom: '4px',
+            }}
+          >
+            {[
+              { code: 'ALL', label: `All (${records.length})`, color: '#16A34A' },
+              { code: 'P', label: `P: ${statusSummary.P}`, color: '#16A34A' },
+              { code: 'D', label: `D: ${statusSummary.D}`, color: '#F59E0B' },
+              { code: 'B', label: `B: ${statusSummary.B}`, color: '#DC2626' },
+              { code: 'A', label: `A: ${statusSummary.A}`, color: '#EF4444' },
+              { code: 'L', label: `L: ${statusSummary.L}`, color: '#3B82F6' },
+              { code: 'F', label: `F: ${statusSummary.F}`, color: '#F97316' },
+            ]
+              .filter((pill) => pill.code === 'ALL' || statusSummary[pill.code] > 0)
+              .map((pill) => {
+                const active = statusFilter === pill.code;
+                return (
+                  <button
+                    key={pill.code}
+                    type="button"
+                    onClick={() => setStatusFilter(pill.code)}
+                    style={{
+                      padding: '5px 11px',
+                      borderRadius: '999px',
+                      border: `1px solid ${active ? pill.color : border}`,
+                      background: active ? pill.color : cardBg,
+                      color: active ? '#FFFFFF' : textSecondary,
+                      fontSize: '10.5px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      fontFamily: THEME.font,
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+          </div>
+        </div>
+      )}
 
       {/* RECORDS LIST */}
       <div style={{ padding: '0 16px 16px' }}>
@@ -1505,7 +1747,7 @@ export const AdminAttendanceEditor = () => {
               letterSpacing: '0.5px',
             }}
           >
-            📋 Records ({records.length})
+            📋 Records ({visibleRecords.length})
           </div>
           {selectedEmployee && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1516,13 +1758,13 @@ export const AdminAttendanceEditor = () => {
                   padding: '6px 12px',
                   borderRadius: THEME.radiusPill,
                   border: 'none',
-                  background: `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                  background: 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
                   color: '#FFFFFF',
                   fontSize: '11px',
                   fontWeight: 800,
                   cursor: 'pointer',
                   fontFamily: THEME.font,
-                  boxShadow: THEME.shadowGreen,
+                  boxShadow: '0 4px 12px rgba(22, 163, 74, 0.28)',
                   letterSpacing: '0.2px',
                 }}
               >
@@ -1535,7 +1777,7 @@ export const AdminAttendanceEditor = () => {
                 style={{
                   background: 'none',
                   border: 'none',
-                  color: THEME.primary,
+                  color: '#16A34A',
                   fontSize: '11px',
                   fontWeight: 800,
                   cursor: loading ? 'not-allowed' : 'pointer',
@@ -1566,23 +1808,27 @@ export const AdminAttendanceEditor = () => {
                 height: '36px',
                 borderRadius: '50%',
                 border: `3px solid ${border}`,
-                borderTopColor: THEME.primary,
+                borderTopColor: '#16A34A',
                 animation: 'spin 0.8s linear infinite',
                 margin: '0 auto',
               }}
             />
           </div>
-        ) : records.length === 0 ? (
+        ) : visibleRecords.length === 0 ? (
           <EmptyCard
             icon="📭"
             title="No records found"
-            subtitle={`No attendance for ${getMonthName(month)} ${year} — tap "+ Add Attendance" above`}
+            subtitle={
+              statusFilter !== 'ALL'
+                ? 'No records match the selected status filter'
+                : `No attendance for ${getMonthName(month)} ${year} — tap "+ Add Attendance" above`
+            }
             cardBg={cardBg}
             border={border}
             textSecondary={textSecondary}
           />
         ) : (
-          records.map((rec) => (
+          visibleRecords.map((rec) => (
             <RecordCard
               key={rec.id}
               rec={rec}
@@ -1609,7 +1855,7 @@ export const AdminAttendanceEditor = () => {
             alignItems: 'center',
             justifyContent: 'center',
             padding: '16px',
-            background: 'rgba(0,0,0,0.6)',
+            background: 'rgba(2, 6, 23, 0.72)',
             backdropFilter: 'blur(6px)',
             zIndex: 2000,
           }}
@@ -1624,7 +1870,8 @@ export const AdminAttendanceEditor = () => {
               width: '100%',
               maxHeight: '90vh',
               overflowY: 'auto',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+              border: `1px solid ${border}`,
+              boxShadow: '0 20px 60px rgba(2, 6, 23, 0.55)',
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -1666,9 +1913,9 @@ export const AdminAttendanceEditor = () => {
             <div
               style={{
                 padding: '10px 14px',
-                background: dark ? 'rgba(255,255,255,0.03)' : '#F8FAFC',
+                background: surfaceBg,
                 borderRadius: '10px',
-                marginBottom: '16px',
+                marginBottom: '14px',
                 border: `1px solid ${border}`,
                 fontSize: '12px',
                 fontWeight: 700,
@@ -1684,6 +1931,44 @@ export const AdminAttendanceEditor = () => {
               {!editingRecord._isNew && (
                 <span>{editingRecord.attendance_date}</span>
               )}
+            </div>
+
+            {/* QUICK SHIFT PRESETS */}
+            <div style={{ marginBottom: '12px' }}>
+              <div
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 800,
+                  color: textMuted,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.5px',
+                  marginBottom: '6px',
+                }}
+              >
+                ⚡ Quick Shift Presets
+              </div>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                {SHIFT_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => applyShiftPreset(preset)}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: '8px',
+                      border: '1px solid rgba(22, 163, 74, 0.35)',
+                      background: dark ? 'rgba(22, 163, 74, 0.14)' : '#F0FDF4',
+                      color: dark ? '#4ADE80' : '#15803D',
+                      fontSize: '10.5px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      fontFamily: THEME.font,
+                    }}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* ATTENDANCE DATE (Editable when adding new record) */}
@@ -1781,9 +2066,9 @@ export const AdminAttendanceEditor = () => {
                 padding: '12px 14px',
                 borderRadius: THEME.radiusMd,
                 border: `1px solid ${
-                  editingRecord.check_in_location ? THEME.primary + '60' : border
+                  editingRecord.check_in_location ? '#16A34A60' : border
                 }`,
-                background: dark ? '#0F172A' : '#F8FAFC',
+                background: surfaceBg,
                 cursor: 'pointer',
               }}
             >
@@ -1813,8 +2098,8 @@ export const AdminAttendanceEditor = () => {
                   style={{
                     padding: '4px 10px',
                     borderRadius: '8px',
-                    background: THEME.primary + '18',
-                    color: THEME.primary,
+                    background: 'rgba(22, 163, 74, 0.14)',
+                    color: '#16A34A',
                     fontSize: '10px',
                     fontWeight: 800,
                     whiteSpace: 'nowrap',
@@ -1830,8 +2115,47 @@ export const AdminAttendanceEditor = () => {
               )}
             </div>
 
-            {/* CHECK-OUT LOCATION (Click to open Map Picker) */}
-            <FieldLabel text="Check-Out Location (Tap to Pin on Map)" textMuted={textMuted} />
+            {/* CHECK-OUT LOCATION + ONE-TAP COPY BUTTON */}
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginTop: '12px',
+                marginBottom: '6px',
+              }}
+            >
+              <span
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 800,
+                  color: textMuted,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.5px',
+                }}
+              >
+                Check-Out Location
+              </span>
+              {editingRecord.check_in_location && (
+                <button
+                  type="button"
+                  onClick={copyCheckInToCheckOut}
+                  style={{
+                    padding: '3px 8px',
+                    borderRadius: '6px',
+                    border: `1px solid ${border}`,
+                    background: surfaceBg,
+                    color: textSecondary,
+                    fontSize: '9.5px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    fontFamily: THEME.font,
+                  }}
+                >
+                  📋 Same as Check-In
+                </button>
+              )}
+            </div>
             <div
               onClick={() => setMapPickerTarget('checkout')}
               role="button"
@@ -1848,7 +2172,7 @@ export const AdminAttendanceEditor = () => {
                 border: `1px solid ${
                   editingRecord.check_out_location ? THEME.red + '60' : border
                 }`,
-                background: dark ? '#0F172A' : '#F8FAFC',
+                background: surfaceBg,
                 cursor: 'pointer',
               }}
             >
@@ -1935,9 +2259,9 @@ export const AdminAttendanceEditor = () => {
                   style={{
                     padding: '4px 10px',
                     borderRadius: '8px',
-                    border: `1px solid ${THEME.primary}40`,
-                    background: THEME.primary + '12',
-                    color: THEME.primary,
+                    border: '1px solid rgba(22, 163, 74, 0.35)',
+                    background: 'rgba(22, 163, 74, 0.12)',
+                    color: '#16A34A',
                     fontSize: '10px',
                     fontWeight: 800,
                     cursor: 'pointer',
@@ -1957,7 +2281,7 @@ export const AdminAttendanceEditor = () => {
                     padding: '10px 12px',
                     borderRadius: THEME.radiusMd,
                     border: `1px solid ${border}`,
-                    background: dark ? '#0F172A' : '#F8FAFC',
+                    background: surfaceBg,
                   }}
                 >
                   <div
@@ -1972,7 +2296,7 @@ export const AdminAttendanceEditor = () => {
                       style={{
                         fontSize: '10px',
                         fontWeight: 800,
-                        color: THEME.primary,
+                        color: '#16A34A',
                       }}
                     >
                       Project {pIdx + 1}
@@ -2071,13 +2395,15 @@ export const AdminAttendanceEditor = () => {
                   borderRadius: THEME.radiusMd,
                   border: 'none',
                   background: saving
-                    ? '#94A3B8'
-                    : `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                    ? '#64748B'
+                    : 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
                   color: '#FFFFFF',
                   fontWeight: 800,
                   fontSize: '13px',
                   cursor: saving ? 'not-allowed' : 'pointer',
-                  boxShadow: saving ? 'none' : THEME.shadowGreen,
+                  boxShadow: saving
+                    ? 'none'
+                    : '0 4px 14px rgba(22, 163, 74, 0.35)',
                   fontFamily: THEME.font,
                   letterSpacing: '0.3px',
                 }}
@@ -2311,7 +2637,7 @@ const RecordCard = ({
               borderRadius: '10px',
               border: `1px solid ${border}`,
               background: 'transparent',
-              color: THEME.primary,
+              color: '#16A34A',
               fontSize: '14px',
               cursor: 'pointer',
               display: 'flex',

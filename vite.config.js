@@ -16,7 +16,7 @@ export default defineConfig({
       ],
       manifest: {
         name: 'Vision Earth HRMS',
-        short_name: 'VE HRMS',
+        short_name: 'VEC HRMS',
         description: 'Smart Attendance for a Better Tomorrow',
         theme_color: '#10B981',
         background_color: '#F8FAFC',

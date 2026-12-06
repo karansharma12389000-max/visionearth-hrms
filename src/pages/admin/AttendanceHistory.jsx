@@ -1,16 +1,12 @@
 // src/pages/admin/AttendanceHistory.jsx
 //
-// Vision Earth HRMS — Premium Admin Attendance History
-// Premium header, refined tabs, filter row, beautiful empty state.
+// Vision Earth HRMS — Executive Admin Attendance History
 //
-// ✅ 📸 Shows employee's Google Timeline screenshot (if uploaded)
-// ✅ 📍 "View Route" timeline available for ALL employees
-// ✅ 🕐 Smart time formatter
-// ✅ ⬇ Download Report
-// ➕ Searchable employee filter
-// ➕ Click-anywhere-to-open date picker
-// ✅ iOS Safari date picker fallback (native tap on hidden input)
-// ✅ Keyboard-accessible date picker (Enter/Space)
+// ✅ VEC Logo-Harmonized Botanical Ivory & Forest-Emerald Hero Header + Dark Slate/Navy theme
+// ✅ 100% of existing Supabase queries, route timeline builder, screenshot viewer & CSV export preserved untouched
+// ✅ Live Status Breakdown & Filter Pills (All / P / D / B / A / L / F / 📸 Screenshot)
+// ✅ Quick Prev/Next Day stepper arrows (‹ / ›) when viewing a specific date
+// ✅ Instant Quick-Export CSV of visible rows + full multi-filter Download Report modal
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import toast from 'react-hot-toast';
@@ -23,6 +19,7 @@ import {
   getStatusLabel,
   getMonthName,
 } from '../../utils/helpers';
+import { addDaysIST } from '../../utils/timeUtils';
 import { buildCSV, downloadCSV, timestamp } from '../../utils/csvExport';
 import BottomNavigation from '../../components/BottomNavigation';
 import { THEME, isDark } from '../../utils/designTokens';
@@ -139,7 +136,7 @@ const SearchableDropdown = ({
             background: cardBg,
             border: `1px solid ${border}`,
             borderRadius: THEME.radiusMd,
-            boxShadow: '0 12px 32px rgba(0,0,0,0.25)',
+            boxShadow: '0 12px 32px rgba(2, 6, 23, 0.35)',
             zIndex: 50,
             maxHeight: '320px',
             display: 'flex',
@@ -198,7 +195,7 @@ const SearchableDropdown = ({
                       cursor: 'pointer',
                       borderBottom: `1px solid ${border}`,
                       background: isSel
-                        ? 'rgba(16,185,129,0.12)'
+                        ? 'rgba(22, 163, 74, 0.14)'
                         : 'transparent',
                     }}
                     onMouseEnter={(e) => {
@@ -387,13 +384,28 @@ const fetchCheckInOutForDay = async (employeeId, dateStr) => {
   }
 };
 
-// ============================================
-// Detect if a record has a route available
-// ============================================
 const hasRouteData = (record, pingCount) => {
   if (pingCount >= 1) return true;
   if (record?.check_in_gps || record?.check_out_gps) return true;
   return false;
+};
+
+const normalizeStatusCode = (status) => {
+  const map = {
+    P: 'P',
+    Present: 'P',
+    D: 'D',
+    Delayed: 'D',
+    B: 'B',
+    'Beyond Delay': 'B',
+    A: 'A',
+    Absent: 'A',
+    L: 'L',
+    Leave: 'L',
+    F: 'F',
+    Forgotten: 'F',
+  };
+  return map[status] || 'OTHER';
 };
 
 export const AdminAttendanceHistory = () => {
@@ -403,6 +415,7 @@ export const AdminAttendanceHistory = () => {
   const [loading, setLoading] = useState(true);
   const [attendanceData, setAttendanceData] = useState([]);
   const [filteredData, setFilteredData] = useState([]);
+  const [statusFilter, setStatusFilter] = useState('ALL');
   const [selectedRecord, setSelectedRecord] = useState(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [showScreenshotModal, setShowScreenshotModal] = useState(false);
@@ -436,7 +449,6 @@ export const AdminAttendanceHistory = () => {
   const [companies, setCompanies] = useState([]);
   const [designations, setDesignations] = useState([]);
 
-  // Ref to trigger the hidden native date picker
   const dateInputRef = useRef(null);
 
   const [showDownloadModal, setShowDownloadModal] = useState(false);
@@ -447,13 +459,19 @@ export const AdminAttendanceHistory = () => {
   const [dlDesignation, setDlDesignation] = useState('all');
   const [dlEmployee, setDlEmployee] = useState('all');
 
-  const pageBg = dark ? THEME.dark.bg : THEME.greenBg;
-  const cardBg = dark ? THEME.dark.card : THEME.cardBg;
-  const textPrimary = dark ? THEME.dark.text : THEME.text;
-  const textSecondary = dark ? THEME.dark.textSecondary : THEME.textSecondary;
-  const textMuted = dark ? THEME.dark.textMuted : THEME.textMuted;
-  const border = dark ? THEME.dark.border : THEME.border;
-  const cardShadow = dark ? THEME.shadowDarkSm : THEME.shadowSm;
+  // Harmonized Slate/Navy Dark Theme Colors
+  const pageBg = dark ? '#0F172A' : '#F3F6F5';
+  const cardBg = dark ? '#1E293B' : '#FFFFFF';
+  const surfaceBg = dark ? '#0F172A' : '#F8FAFC';
+  const pillTrackBg = dark ? '#1E293B' : '#E2E8F0';
+  const pillActiveBg = dark ? '#334155' : '#FFFFFF';
+  const textPrimary = dark ? '#F8FAFC' : '#0F172A';
+  const textSecondary = dark ? '#CBD5E1' : '#475569';
+  const textMuted = dark ? '#94A3B8' : '#64748B';
+  const border = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.07)';
+  const cardShadow = dark
+    ? '0 8px 24px rgba(2, 6, 23, 0.45)'
+    : '0 4px 20px rgba(15, 23, 42, 0.04)';
 
   const fetchEmployees = async () => {
     try {
@@ -575,6 +593,7 @@ export const AdminAttendanceHistory = () => {
 
   const handleViewModeChange = (mode) => {
     setViewMode(mode);
+    setStatusFilter('ALL');
     const today = getTodayIST();
 
     if (mode === 'today') {
@@ -612,22 +631,27 @@ export const AdminAttendanceHistory = () => {
     fetchAttendanceHistory(filterDate, filterDate);
   };
 
-  // ✅ FIX: Open the date picker via ref when user clicks anywhere on the block
-  // Now includes native fallback (hidden input is tappable) for iOS Safari.
+  const handleStepDate = (delta) => {
+    const base =
+      filterDate || (viewMode === 'today' ? getTodayIST() : getTodayIST());
+    const nextDate = addDaysIST(base, delta);
+    if (!nextDate) return;
+    setFilterDate(nextDate);
+    setViewMode('custom');
+    fetchAttendanceHistory(nextDate, nextDate);
+  };
+
   const handleDateBlockClick = () => {
     if (!dateInputRef.current) return;
     try {
       if (typeof dateInputRef.current.showPicker === 'function') {
         dateInputRef.current.showPicker();
       }
-      // No fallback needed — the hidden input itself receives the tap
-      // directly (pointerEvents enabled) and opens the picker natively.
     } catch {
       // Native tap on the input handles the fallback
     }
   };
 
-  // ✅ FIX: Keyboard activation for the clickable date block (Enter / Space)
   const handleDateBlockKeyDown = (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -639,6 +663,7 @@ export const AdminAttendanceHistory = () => {
     setViewMode('today');
     setFilterDate('');
     setSelectedEmployee('all');
+    setStatusFilter('ALL');
     const today = getTodayIST();
     fetchAttendanceHistory(today, today);
   };
@@ -648,6 +673,78 @@ export const AdminAttendanceHistory = () => {
     if (viewMode === 'month') return `${getMonthName(month)} ${year}`;
     if (viewMode === 'custom' && filterDate) return formatDate(filterDate);
     return 'All Records';
+  };
+
+  // ============================================
+  // STATUS COUNTS & VISIBLE LIST
+  // ============================================
+  const statusSummary = useMemo(() => {
+    const counts = { P: 0, D: 0, B: 0, A: 0, L: 0, F: 0, SCREENSHOT: 0 };
+    filteredData.forEach((item) => {
+      const code = normalizeStatusCode(item.status);
+      if (counts[code] !== undefined) counts[code] += 1;
+      if (item.timeline_screenshot_url) counts.SCREENSHOT += 1;
+    });
+    return counts;
+  }, [filteredData]);
+
+  const displayedData = useMemo(() => {
+    if (statusFilter === 'ALL') return filteredData;
+    if (statusFilter === 'SCREENSHOT') {
+      return filteredData.filter((item) => !!item.timeline_screenshot_url);
+    }
+    return filteredData.filter(
+      (item) => normalizeStatusCode(item.status) === statusFilter
+    );
+  }, [filteredData, statusFilter]);
+
+  const handleQuickExportVisible = () => {
+    if (displayedData.length === 0) {
+      toast.error('No visible records to export');
+      return;
+    }
+
+    const formatDateForCSV = (iso) => {
+      if (!iso) return '';
+      const s = String(iso).trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+        const [y, m, d] = s.split('-');
+        return `${d}-${m}-${y}`;
+      }
+      return s;
+    };
+
+    const rows = displayedData.map((a) => ({
+      employee_name: a.employee?.name || '',
+      employee_id: a.employee?.employee_id || '',
+      date: formatDateForCSV(a.attendance_date),
+      status: a.status || '',
+      check_in: a.check_in_time || '',
+      check_out: a.check_out_time || '',
+      working_hours: a.working_hours ?? '',
+      reporting_location: a.reporting_location || '',
+      project1: a.project1 || '',
+      remarks: a.remarks || '',
+    }));
+
+    const columns = [
+      { key: 'employee_name', label: 'Employee Name' },
+      { key: 'employee_id', label: 'Employee ID' },
+      { key: 'date', label: 'Date' },
+      { key: 'status', label: 'Status' },
+      { key: 'check_in', label: 'Check In' },
+      { key: 'check_out', label: 'Check Out' },
+      { key: 'working_hours', label: 'Working Hours' },
+      { key: 'reporting_location', label: 'Reporting Location' },
+      { key: 'project1', label: 'Project 1' },
+      { key: 'remarks', label: 'Remarks' },
+    ];
+
+    const csv = buildCSV(rows, columns, {
+      textColumns: ['date', 'check_in', 'check_out'],
+    });
+    downloadCSV(`attendance-view-${timestamp()}.csv`, csv);
+    toast.success(`Exported ${rows.length} visible record(s)`);
   };
 
   const handleCardClick = async (record) => {
@@ -791,7 +888,6 @@ export const AdminAttendanceHistory = () => {
     return projects;
   };
 
-  // ➕ Employee options for searchable dropdown
   const employeeOptions = useMemo(() => {
     return [
       { value: 'all', label: 'All Employees', subLabel: '' },
@@ -1009,40 +1105,63 @@ export const AdminAttendanceHistory = () => {
         fontFamily: THEME.font,
       }}
     >
-      {/* HEADER */}
-      <div style={{ padding: '16px 16px 8px' }}>
+      {/* ============================================
+          VEC LOGO-HARMONIZED BOTANICAL IVORY & FOREST HERO HEADER
+         ============================================ */}
+      <div style={{ padding: '14px 16px 14px' }}>
         <div
           style={{
             background: dark
-              ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)'
-              : 'linear-gradient(135deg, #FFFFFF 0%, #F0FDF4 100%)',
-            borderRadius: THEME.radius2xl,
-            padding: '22px 20px 20px',
-            boxShadow: dark ? THEME.shadowDark : THEME.shadowLg,
-            border: `1px solid ${dark ? 'rgba(255,255,255,0.05)' : '#E6F5EE'}`,
+              ? 'linear-gradient(145deg, #1E293B 0%, #143326 65%, #1A4231 100%)'
+              : 'linear-gradient(145deg, #FFFFFF 0%, #F4FBF6 55%, #E6F7EC 100%)',
+            borderRadius: '26px',
+            padding: '20px 20px 18px',
+            boxShadow: dark
+              ? '0 16px 36px rgba(2, 6, 23, 0.55)'
+              : '0 14px 32px rgba(22, 101, 52, 0.11)',
+            border: dark
+              ? '1px solid rgba(134, 239, 172, 0.22)'
+              : '1.5px solid #BBF7D0',
             position: 'relative',
             overflow: 'hidden',
           }}
         >
+          {/* Top Lime-to-Forest Signature Accent Bar */}
           <div
             style={{
               position: 'absolute',
-              top: -60,
-              right: -60,
-              width: '160px',
-              height: '160px',
-              borderRadius: '50%',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: '4px',
               background:
-                'radial-gradient(circle, rgba(16,185,129,0.15) 0%, transparent 70%)',
+                'linear-gradient(90deg, #65A30D 0%, #22C55E 50%, #15803D 100%)',
               pointerEvents: 'none',
             }}
           />
 
+          {/* Subtle Leaf-Green Corner Glow */}
+          <div
+            style={{
+              position: 'absolute',
+              top: -55,
+              right: -45,
+              width: '175px',
+              height: '175px',
+              borderRadius: '50%',
+              background: dark
+                ? 'radial-gradient(circle, rgba(74, 222, 128, 0.14) 0%, transparent 70%)'
+                : 'radial-gradient(circle, rgba(34, 197, 94, 0.15) 0%, transparent 70%)',
+              pointerEvents: 'none',
+            }}
+          />
+
+          {/* Top Brand Row */}
           <div
             style={{
               display: 'flex',
               justifyContent: 'space-between',
-              alignItems: 'flex-start',
+              alignItems: 'center',
               marginBottom: '14px',
               position: 'relative',
               zIndex: 1,
@@ -1051,70 +1170,73 @@ export const AdminAttendanceHistory = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
               <div
                 style={{
-                  width: '52px',
-                  height: '52px',
-                  borderRadius: THEME.radiusMd,
-                  background: dark ? '#0F172A' : '#FFFFFF',
+                  width: '48px',
+                  height: '48px',
+                  borderRadius: '15px',
+                  background: '#FFFFFF',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  boxShadow: '0 4px 12px rgba(16,185,129,0.15)',
-                  border: '1px solid #D1FAE5',
+                  boxShadow: dark
+                    ? '0 4px 14px rgba(0, 0, 0, 0.35)'
+                    : '0 6px 16px rgba(22, 101, 52, 0.12)',
+                  border: dark
+                    ? '1px solid rgba(134, 239, 172, 0.3)'
+                    : '1.5px solid #DCFCE7',
                   overflow: 'hidden',
+                  flexShrink: 0,
                 }}
               >
                 <img
                   src="/vision-earth-logo.png"
                   alt="Vision Earth"
-                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                  style={{ width: '90%', height: '90%', objectFit: 'contain' }}
                 />
               </div>
               <div>
                 <div
                   style={{
-                    fontSize: '16px',
-                    fontWeight: 800,
-                    color: textPrimary,
+                    fontSize: '15px',
+                    fontWeight: 900,
+                    color: dark ? '#F8FAFC' : '#14532D',
                     letterSpacing: '0.5px',
-                    lineHeight: 1.1,
+                    lineHeight: 1.15,
                   }}
                 >
-                  ATTENDANCE
+                  ATTENDANCE HISTORY
                 </div>
                 <div
                   style={{
-                    fontSize: '10px',
-                    fontWeight: 700,
-                    color: THEME.primary,
-                    letterSpacing: '3px',
+                    fontSize: '9.5px',
+                    fontWeight: 800,
+                    color: dark ? '#4ADE80' : '#16A34A',
+                    letterSpacing: '2.3px',
                     marginTop: '3px',
                   }}
                 >
-                  ALL RECORDS
+                  ALL STAFF LOGS
                 </div>
               </div>
             </div>
 
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-              {/* ✅ Blue download button style */}
               <button
                 type="button"
                 onClick={() => setShowDownloadModal(true)}
-                title="Download report"
+                title="Download full CSV report"
                 style={{
-                  width: '40px',
-                  height: '40px',
-                  borderRadius: '50%',
-                  border: 'none',
-                  background: dark
-                    ? 'rgba(59,130,246,0.15)'
-                    : 'linear-gradient(135deg, #DBEAFE, #BFDBFE)',
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: '12px',
+                  border: `1px solid ${
+                    dark ? 'rgba(74, 222, 128, 0.28)' : '#BBF7D0'
+                  }`,
+                  background: dark ? 'rgba(34, 197, 94, 0.14)' : '#F0FDF4',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  boxShadow: '0 4px 12px rgba(59,130,246,0.2)',
-                  color: dark ? '#60A5FA' : '#2563EB',
+                  color: dark ? '#4ADE80' : '#15803D',
                 }}
               >
                 <svg
@@ -1135,21 +1257,22 @@ export const AdminAttendanceHistory = () => {
               <button
                 type="button"
                 onClick={toggleDark}
-                title={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+                aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
                 style={{
-                  width: '40px',
-                  height: '40px',
-                  borderRadius: '50%',
-                  border: 'none',
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: '12px',
+                  border: `1px solid ${
+                    dark ? 'rgba(148, 163, 184, 0.25)' : '#FDE68A'
+                  }`,
                   background: dark
-                    ? 'rgba(255,255,255,0.08)'
-                    : 'linear-gradient(135deg, #FEF3C7, #FDE68A)',
-                  fontSize: '16px',
+                    ? 'rgba(255, 255, 255, 0.08)'
+                    : 'linear-gradient(135deg, #FEF9C3, #FEF08A)',
+                  fontSize: '15px',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  boxShadow: '0 4px 12px rgba(245,158,11,0.2)',
                 }}
               >
                 {dark ? '☀️' : '🌙'}
@@ -1157,16 +1280,55 @@ export const AdminAttendanceHistory = () => {
             </div>
           </div>
 
+          {/* Bottom Subtitle & Quick CSV Pill */}
           <div
             style={{
-              fontSize: '11px',
-              color: textMuted,
-              fontWeight: 500,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+              padding: '8px 12px',
+              background: dark
+                ? 'rgba(15, 23, 42, 0.45)'
+                : 'rgba(220, 252, 231, 0.65)',
+              borderRadius: '12px',
+              border: dark
+                ? '1px solid rgba(74, 222, 128, 0.18)'
+                : '1px solid #BBF7D0',
               position: 'relative',
               zIndex: 1,
             }}
           >
-            📋 {getViewLabel()}
+            <span
+              style={{
+                fontSize: '11px',
+                color: dark ? '#BBF7D0' : '#14532D',
+                fontWeight: 600,
+              }}
+            >
+              📋 {getViewLabel()}
+            </span>
+            <button
+              type="button"
+              onClick={handleQuickExportVisible}
+              title="Export visible records to CSV"
+              style={{
+                fontSize: '10px',
+                fontWeight: 800,
+                color: dark ? '#4ADE80' : '#15803D',
+                background: dark ? 'rgba(15, 23, 42, 0.55)' : '#FFFFFF',
+                padding: '3px 9px',
+                borderRadius: '999px',
+                border: dark
+                  ? '1px solid rgba(74, 222, 128, 0.25)'
+                  : '1px solid #BBF7D0',
+                whiteSpace: 'nowrap',
+                cursor: 'pointer',
+                fontFamily: THEME.font,
+              }}
+            >
+              📥 Quick CSV
+            </button>
           </div>
         </div>
       </div>
@@ -1178,11 +1340,9 @@ export const AdminAttendanceHistory = () => {
             display: 'flex',
             gap: '4px',
             padding: '4px',
-            background: dark ? 'rgba(255,255,255,0.03)' : '#F1F5F9',
+            background: pillTrackBg,
             borderRadius: THEME.radiusPill,
-            border: `1px solid ${
-              dark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)'
-            }`,
+            border: `1px solid ${border}`,
           }}
         >
           {[
@@ -1201,17 +1361,13 @@ export const AdminAttendanceHistory = () => {
                   padding: '9px 6px',
                   borderRadius: THEME.radiusPill,
                   border: 'none',
-                  background: active
-                    ? dark
-                      ? '#1E293B'
-                      : '#FFFFFF'
-                    : 'transparent',
-                  color: active ? THEME.primary : textSecondary,
+                  background: active ? pillActiveBg : 'transparent',
+                  color: active ? '#16A34A' : textSecondary,
                   fontWeight: active ? 800 : 600,
                   fontSize: '11px',
                   cursor: 'pointer',
                   transition: 'all 0.2s ease',
-                  boxShadow: active ? '0 2px 6px rgba(0,0,0,0.06)' : 'none',
+                  boxShadow: active ? '0 2px 6px rgba(0,0,0,0.12)' : 'none',
                   fontFamily: THEME.font,
                 }}
               >
@@ -1246,7 +1402,7 @@ export const AdminAttendanceHistory = () => {
           <select
             value={month}
             onChange={(e) =>
-              handleMonthYearChange(parseInt(e.target.value), year)
+              handleMonthYearChange(parseInt(e.target.value, 10), year)
             }
             style={{
               flex: 1,
@@ -1279,7 +1435,7 @@ export const AdminAttendanceHistory = () => {
           <select
             value={year}
             onChange={(e) =>
-              handleMonthYearChange(month, parseInt(e.target.value))
+              handleMonthYearChange(month, parseInt(e.target.value, 10))
             }
             style={{
               flex: 1,
@@ -1310,8 +1466,29 @@ export const AdminAttendanceHistory = () => {
           </select>
         </div>
 
-        {/* ✅ Click-anywhere-to-open date picker (keyboard accessible + iOS safe) */}
-        <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+        {/* Date Picker + Prev/Next Day Arrows + Search Button */}
+        <div style={{ display: 'flex', gap: '6px', marginBottom: '8px' }}>
+          <button
+            type="button"
+            onClick={() => handleStepDate(-1)}
+            title="Previous Day"
+            aria-label="Previous Day"
+            style={{
+              width: '36px',
+              borderRadius: THEME.radiusMd,
+              border: `1px solid ${border}`,
+              background: cardBg,
+              color: textPrimary,
+              fontSize: '15px',
+              fontWeight: 800,
+              cursor: 'pointer',
+              fontFamily: THEME.font,
+              flexShrink: 0,
+            }}
+          >
+            ‹
+          </button>
+
           <div
             role="button"
             tabIndex={0}
@@ -1356,8 +1533,6 @@ export const AdminAttendanceHistory = () => {
               📅
             </span>
 
-            {/* Hidden native date input — receives tap on iOS Safari,
-                transparent and overlaid so it stays the click target */}
             <input
               ref={dateInputRef}
               type="date"
@@ -1383,29 +1558,51 @@ export const AdminAttendanceHistory = () => {
 
           <button
             type="button"
+            onClick={() => handleStepDate(1)}
+            title="Next Day"
+            aria-label="Next Day"
+            style={{
+              width: '36px',
+              borderRadius: THEME.radiusMd,
+              border: `1px solid ${border}`,
+              background: cardBg,
+              color: textPrimary,
+              fontSize: '15px',
+              fontWeight: 800,
+              cursor: 'pointer',
+              fontFamily: THEME.font,
+              flexShrink: 0,
+            }}
+          >
+            ›
+          </button>
+
+          <button
+            type="button"
             onClick={handleDateSearch}
             style={{
-              padding: '11px 18px',
+              padding: '11px 14px',
               borderRadius: THEME.radiusMd,
               border: 'none',
-              background: `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+              background: 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
               color: '#FFFFFF',
               fontWeight: 800,
               fontSize: '12px',
               cursor: 'pointer',
-              boxShadow: THEME.shadowGreen,
+              boxShadow: '0 4px 12px rgba(22, 163, 74, 0.28)',
               fontFamily: THEME.font,
               letterSpacing: '0.3px',
               display: 'flex',
               alignItems: 'center',
-              gap: '5px',
+              gap: '4px',
+              flexShrink: 0,
             }}
           >
             🔍 Search
           </button>
         </div>
 
-        {/* ➕ Searchable Employee */}
+        {/* Searchable Employee */}
         <SearchableDropdown
           value={selectedEmployee}
           onChange={(v) => setSelectedEmployee(v)}
@@ -1421,6 +1618,67 @@ export const AdminAttendanceHistory = () => {
         />
       </div>
 
+      {/* STATUS BREAKDOWN & FILTER PILLS */}
+      {filteredData.length > 0 && (
+        <div style={{ padding: '0 16px 10px' }}>
+          <div
+            style={{
+              display: 'flex',
+              gap: '6px',
+              overflowX: 'auto',
+              paddingBottom: '4px',
+            }}
+          >
+            {[
+              { code: 'ALL', label: `All (${filteredData.length})`, color: '#16A34A' },
+              { code: 'P', label: `P: ${statusSummary.P}`, color: '#16A34A' },
+              { code: 'D', label: `D: ${statusSummary.D}`, color: '#F59E0B' },
+              { code: 'B', label: `B: ${statusSummary.B}`, color: '#DC2626' },
+              { code: 'A', label: `A: ${statusSummary.A}`, color: '#EF4444' },
+              { code: 'L', label: `L: ${statusSummary.L}`, color: '#3B82F6' },
+              { code: 'F', label: `F: ${statusSummary.F}`, color: '#F97316' },
+              {
+                code: 'SCREENSHOT',
+                label: `📸 ${statusSummary.SCREENSHOT}`,
+                color: '#0EA5E9',
+              },
+            ]
+              .filter(
+                (p) =>
+                  p.code === 'ALL' ||
+                  (p.code === 'SCREENSHOT'
+                    ? statusSummary.SCREENSHOT > 0
+                    : statusSummary[p.code] > 0)
+              )
+              .map((pill) => {
+                const active = statusFilter === pill.code;
+                return (
+                  <button
+                    key={pill.code}
+                    type="button"
+                    onClick={() => setStatusFilter(pill.code)}
+                    style={{
+                      padding: '5px 11px',
+                      borderRadius: '999px',
+                      border: `1px solid ${active ? pill.color : border}`,
+                      background: active ? pill.color : cardBg,
+                      color: active ? '#FFFFFF' : textSecondary,
+                      fontSize: '10.5px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      fontFamily: THEME.font,
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+          </div>
+        </div>
+      )}
+
       {/* RESULTS COUNT */}
       <div
         style={{
@@ -1430,13 +1688,13 @@ export const AdminAttendanceHistory = () => {
           fontWeight: 600,
         }}
       >
-        {filteredData.length} {filteredData.length === 1 ? 'record' : 'records'}{' '}
-        found
+        {displayedData.length}{' '}
+        {displayedData.length === 1 ? 'record' : 'records'} found
       </div>
 
       {/* LIST */}
       <div style={{ padding: '0 16px 16px' }}>
-        {filteredData.length === 0 ? (
+        {displayedData.length === 0 ? (
           <div
             style={{
               padding: '48px 24px',
@@ -1471,7 +1729,7 @@ export const AdminAttendanceHistory = () => {
             </p>
           </div>
         ) : (
-          filteredData.map((item, idx) => {
+          displayedData.map((item, idx) => {
             const statusColor = getStatusColor(item.status, theme);
             const statusLabel = getStatusLabel(item.status);
             const projects = getProjects(item);
@@ -1495,12 +1753,10 @@ export const AdminAttendanceHistory = () => {
                 }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.transform = 'translateY(-2px)';
-                  e.currentTarget.style.boxShadow = `0 8px 20px ${THEME.primary}15`;
-                  e.currentTarget.style.borderColor = `${THEME.primary}40`;
+                  e.currentTarget.style.borderColor = '#16A34A55';
                 }}
                 onMouseLeave={(e) => {
                   e.currentTarget.style.transform = 'translateY(0)';
-                  e.currentTarget.style.boxShadow = cardShadow;
                   e.currentTarget.style.borderColor = border;
                 }}
               >
@@ -1525,7 +1781,7 @@ export const AdminAttendanceHistory = () => {
                           width: '32px',
                           height: '32px',
                           borderRadius: '50%',
-                          background: `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                          background: 'linear-gradient(135deg, #16A34A, #15803D)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
@@ -1533,7 +1789,7 @@ export const AdminAttendanceHistory = () => {
                           fontWeight: 800,
                           color: '#FFFFFF',
                           flexShrink: 0,
-                          boxShadow: '0 3px 8px rgba(16,185,129,0.25)',
+                          boxShadow: '0 3px 8px rgba(22, 163, 74, 0.25)',
                         }}
                       >
                         {item.employee?.name?.charAt(0).toUpperCase() || '?'}
@@ -1592,13 +1848,13 @@ export const AdminAttendanceHistory = () => {
                         style={{
                           fontSize: '9px',
                           background: dark
-                            ? 'rgba(16,185,129,0.12)'
-                            : THEME.primarySoft,
-                          color: THEME.primary,
+                            ? 'rgba(22, 163, 74, 0.14)'
+                            : '#F0FDF4',
+                          color: '#16A34A',
                           padding: '3px 8px',
                           borderRadius: '7px',
                           fontWeight: 800,
-                          border: `1px solid ${THEME.primary}30`,
+                          border: '1px solid rgba(22, 163, 74, 0.3)',
                         }}
                       >
                         ✓ {formatFlexTime(item.check_in_time)}
@@ -1652,13 +1908,13 @@ export const AdminAttendanceHistory = () => {
                             style={{
                               fontSize: '9px',
                               background: dark
-                                ? 'rgba(16,185,129,0.1)'
-                                : THEME.primarySoft,
+                                ? 'rgba(22, 163, 74, 0.12)'
+                                : '#F0FDF4',
                               padding: '3px 8px',
                               borderRadius: '7px',
-                              color: THEME.primaryDark,
+                              color: dark ? '#4ADE80' : '#15803D',
                               fontWeight: 700,
-                              border: `1px solid ${THEME.primary}20`,
+                              border: '1px solid rgba(22, 163, 74, 0.25)',
                             }}
                           >
                             📌 {p.name}
@@ -1685,12 +1941,12 @@ export const AdminAttendanceHistory = () => {
                           marginTop: '8px',
                           display: 'inline-block',
                           fontSize: '9px',
-                          background: THEME.primary + '12',
-                          color: THEME.primary,
+                          background: 'rgba(14, 165, 233, 0.12)',
+                          color: '#0EA5E9',
                           padding: '3px 8px',
                           borderRadius: '7px',
                           fontWeight: 800,
-                          border: `1px solid ${THEME.primary}30`,
+                          border: '1px solid rgba(14, 165, 233, 0.3)',
                         }}
                       >
                         📸 Screenshot
@@ -1731,7 +1987,7 @@ export const AdminAttendanceHistory = () => {
             alignItems: 'center',
             justifyContent: 'center',
             padding: '16px',
-            background: 'rgba(0,0,0,0.6)',
+            background: 'rgba(2, 6, 23, 0.72)',
             backdropFilter: 'blur(6px)',
             zIndex: 1000,
           }}
@@ -1746,7 +2002,8 @@ export const AdminAttendanceHistory = () => {
               width: '100%',
               maxHeight: '85vh',
               overflowY: 'auto',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+              border: `1px solid ${border}`,
+              boxShadow: '0 20px 60px rgba(2, 6, 23, 0.55)',
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -1838,7 +2095,7 @@ export const AdminAttendanceHistory = () => {
               <DetailBox
                 label="Check In"
                 value={formatFlexTime(selectedRecord.check_in_time)}
-                valueColor={THEME.primary}
+                valueColor="#16A34A"
                 dark={dark}
                 textPrimary={textPrimary}
                 textMuted={textMuted}
@@ -1869,7 +2126,7 @@ export const AdminAttendanceHistory = () => {
                 style={{
                   marginBottom: '14px',
                   padding: '14px',
-                  background: dark ? '#0F172A' : '#F8FAFC',
+                  background: surfaceBg,
                   borderRadius: THEME.radiusMd,
                   border: `1px solid ${border}`,
                 }}
@@ -1929,16 +2186,16 @@ export const AdminAttendanceHistory = () => {
                 style={{
                   marginBottom: '14px',
                   padding: '14px',
-                  background: dark ? '#0F172A' : '#F8FAFC',
+                  background: surfaceBg,
                   borderRadius: THEME.radiusMd,
-                  border: `1px solid ${THEME.primary}40`,
+                  border: '1px solid rgba(22, 163, 74, 0.35)',
                 }}
               >
                 <div
                   style={{
                     fontSize: '10px',
                     fontWeight: 800,
-                    color: THEME.primary,
+                    color: '#16A34A',
                     textTransform: 'uppercase',
                     letterSpacing: '0.5px',
                     marginBottom: '10px',
@@ -1954,9 +2211,9 @@ export const AdminAttendanceHistory = () => {
                     style={{
                       padding: '3px 10px',
                       borderRadius: '8px',
-                      border: `1px solid ${THEME.primary}40`,
-                      background: THEME.primary + '12',
-                      color: THEME.primary,
+                      border: '1px solid rgba(22, 163, 74, 0.35)',
+                      background: 'rgba(22, 163, 74, 0.12)',
+                      color: '#16A34A',
                       fontSize: '9px',
                       fontWeight: 800,
                       cursor: 'pointer',
@@ -1988,7 +2245,7 @@ export const AdminAttendanceHistory = () => {
                 style={{
                   marginBottom: '14px',
                   padding: '14px',
-                  background: dark ? '#0F172A' : '#F8FAFC',
+                  background: surfaceBg,
                   borderRadius: THEME.radiusMd,
                   border: `1px solid ${THEME.purple}40`,
                 }}
@@ -2076,7 +2333,7 @@ export const AdminAttendanceHistory = () => {
                 style={{
                   marginBottom: '14px',
                   padding: '12px',
-                  background: dark ? '#0F172A' : '#F8FAFC',
+                  background: surfaceBg,
                   borderRadius: THEME.radiusMd,
                   border: `1px solid ${border}`,
                 }}
@@ -2113,12 +2370,12 @@ export const AdminAttendanceHistory = () => {
                 padding: '13px',
                 borderRadius: THEME.radiusMd,
                 border: 'none',
-                background: `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                background: 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
                 color: '#FFFFFF',
                 fontWeight: 800,
                 fontSize: '13px',
                 cursor: 'pointer',
-                boxShadow: THEME.shadowGreen,
+                boxShadow: '0 4px 14px rgba(22, 163, 74, 0.35)',
                 fontFamily: THEME.font,
                 letterSpacing: '0.3px',
               }}
@@ -2140,7 +2397,7 @@ export const AdminAttendanceHistory = () => {
             alignItems: 'center',
             justifyContent: 'center',
             padding: '16px',
-            background: 'rgba(0,0,0,0.85)',
+            background: 'rgba(2, 6, 23, 0.85)',
             backdropFilter: 'blur(8px)',
             zIndex: 1800,
           }}
@@ -2155,7 +2412,8 @@ export const AdminAttendanceHistory = () => {
               width: '100%',
               maxHeight: '92vh',
               overflowY: 'auto',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.5)',
+              border: `1px solid ${border}`,
+              boxShadow: '0 20px 60px rgba(2, 6, 23, 0.6)',
               fontFamily: THEME.font,
             }}
           >
@@ -2230,7 +2488,7 @@ export const AdminAttendanceHistory = () => {
                 marginTop: 12,
                 fontSize: 11,
                 fontWeight: 700,
-                color: THEME.primary,
+                color: '#16A34A',
                 textDecoration: 'none',
               }}
             >
@@ -2246,14 +2504,14 @@ export const AdminAttendanceHistory = () => {
                 marginTop: 14,
                 borderRadius: THEME.radiusMd,
                 border: 'none',
-                background: `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                background: 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
                 color: '#FFFFFF',
                 fontWeight: 800,
                 fontSize: 14,
                 cursor: 'pointer',
                 fontFamily: THEME.font,
                 letterSpacing: 0.3,
-                boxShadow: THEME.shadowGreen,
+                boxShadow: '0 4px 14px rgba(22, 163, 74, 0.35)',
               }}
             >
               Close
@@ -2273,7 +2531,7 @@ export const AdminAttendanceHistory = () => {
             alignItems: 'center',
             justifyContent: 'center',
             padding: '16px',
-            background: 'rgba(0,0,0,0.75)',
+            background: 'rgba(2, 6, 23, 0.78)',
             backdropFilter: 'blur(8px)',
             zIndex: 1900,
           }}
@@ -2288,7 +2546,8 @@ export const AdminAttendanceHistory = () => {
               width: '100%',
               maxHeight: '92vh',
               overflowY: 'auto',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.5)',
+              border: `1px solid ${border}`,
+              boxShadow: '0 20px 60px rgba(2, 6, 23, 0.6)',
               fontFamily: THEME.font,
             }}
           >
@@ -2394,7 +2653,7 @@ export const AdminAttendanceHistory = () => {
                     const isEndpoint = isCheckin || isCheckout;
 
                     const dotColor = isCheckin
-                      ? THEME.primary
+                      ? '#16A34A'
                       : isCheckout
                       ? THEME.red
                       : THEME.purple;
@@ -2602,7 +2861,7 @@ export const AdminAttendanceHistory = () => {
             alignItems: 'center',
             justifyContent: 'center',
             padding: '16px',
-            background: 'rgba(0,0,0,0.6)',
+            background: 'rgba(2, 6, 23, 0.72)',
             backdropFilter: 'blur(6px)',
             zIndex: 2000,
           }}
@@ -2617,7 +2876,8 @@ export const AdminAttendanceHistory = () => {
               width: '100%',
               maxHeight: '88vh',
               overflowY: 'auto',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+              border: `1px solid ${border}`,
+              boxShadow: '0 20px 60px rgba(2, 6, 23, 0.55)',
               fontFamily: THEME.font,
             }}
           >
@@ -2686,13 +2946,13 @@ export const AdminAttendanceHistory = () => {
               </label>
               <select
                 value={dlYear}
-                onChange={(e) => setDlYear(parseInt(e.target.value))}
+                onChange={(e) => setDlYear(parseInt(e.target.value, 10))}
                 style={{
                   width: '100%',
                   padding: '11px 12px',
                   borderRadius: THEME.radiusMd,
                   border: `1px solid ${border}`,
-                  background: cardBg,
+                  background: surfaceBg,
                   color: textPrimary,
                   fontSize: '13px',
                   fontWeight: 600,
@@ -2728,7 +2988,9 @@ export const AdminAttendanceHistory = () => {
                 value={dlMonth}
                 onChange={(e) =>
                   setDlMonth(
-                    e.target.value === 'all' ? 'all' : parseInt(e.target.value)
+                    e.target.value === 'all'
+                      ? 'all'
+                      : parseInt(e.target.value, 10)
                   )
                 }
                 style={{
@@ -2736,7 +2998,7 @@ export const AdminAttendanceHistory = () => {
                   padding: '11px 12px',
                   borderRadius: THEME.radiusMd,
                   border: `1px solid ${border}`,
-                  background: cardBg,
+                  background: surfaceBg,
                   color: textPrimary,
                   fontSize: '13px',
                   fontWeight: 600,
@@ -2778,7 +3040,7 @@ export const AdminAttendanceHistory = () => {
                     padding: '11px 12px',
                     borderRadius: THEME.radiusMd,
                     border: `1px solid ${border}`,
-                    background: cardBg,
+                    background: surfaceBg,
                     color: textPrimary,
                     fontSize: '13px',
                     fontWeight: 600,
@@ -2821,7 +3083,7 @@ export const AdminAttendanceHistory = () => {
                     padding: '11px 12px',
                     borderRadius: THEME.radiusMd,
                     border: `1px solid ${border}`,
-                    background: cardBg,
+                    background: surfaceBg,
                     color: textPrimary,
                     fontSize: '13px',
                     fontWeight: 600,
@@ -2863,7 +3125,7 @@ export const AdminAttendanceHistory = () => {
                   padding: '11px 12px',
                   borderRadius: THEME.radiusMd,
                   border: `1px solid ${border}`,
-                  background: cardBg,
+                  background: surfaceBg,
                   color: textPrimary,
                   fontSize: '13px',
                   fontWeight: 600,
@@ -2892,13 +3154,15 @@ export const AdminAttendanceHistory = () => {
                 borderRadius: THEME.radiusMd,
                 border: 'none',
                 background: downloading
-                  ? textMuted
-                  : `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                  ? '#64748B'
+                  : 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
                 color: '#FFFFFF',
                 fontWeight: 800,
                 fontSize: '14px',
                 cursor: downloading ? 'wait' : 'pointer',
-                boxShadow: downloading ? 'none' : THEME.shadowGreen,
+                boxShadow: downloading
+                  ? 'none'
+                  : '0 4px 14px rgba(22, 163, 74, 0.35)',
                 fontFamily: THEME.font,
                 letterSpacing: '0.3px',
               }}
@@ -2933,14 +3197,13 @@ const DetailBox = ({
   label,
   value,
   valueColor,
-  dark,
   textPrimary,
   textMuted,
   border,
 }) => (
   <div
     style={{
-      background: dark ? '#0F172A' : '#F8FAFC',
+      background: 'rgba(148, 163, 184, 0.06)',
       padding: '10px 12px',
       borderRadius: THEME.radiusMd,
       border: `1px solid ${border}`,

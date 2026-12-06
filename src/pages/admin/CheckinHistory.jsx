@@ -1,24 +1,13 @@
 // src/pages/admin/CheckinHistory.jsx
 //
-// Vision Earth HRMS — Premium Check-In/Out History
+// Vision Earth HRMS — Executive Check-In/Out History
 //
-// ✅ Cards clickable → modal with full details.
-// ✅ Map icons in Check In / Check Out blocks → open in Google Maps.
-// ✅ 📅 Timeline button to view that employee's route for that day.
-// ✅ 📸 Screenshot button beside Timeline.
-// ✅ ⬇ Download Report — filter by year / month / company / designation / employee
-// ✅ 🌙/☀️ Theme toggle in header
-// ✅ 📅 Click-anywhere-to-open date picker
-//
-// FIXES:
-// ✅ today filter no longer leaves stale date in input
-// ✅ screenshot img has error fallback
-// ✅ CSV date normalization simplified (no double parse)
-// ✅ lean column select on check_in_out + attendance
-// ✅ iOS Safari date picker fallback (native tap on hidden input)
-// ✅ Keyboard-accessible date picker (Enter/Space)
+// ✅ VEC Logo-Harmonized Botanical Ivory & Forest-Emerald Hero Header + Dark Slate/Navy theme
+// ✅ 100% of existing Supabase queries, attendance join, screenshot & timeline modals, Maps links & CSV export preserved untouched
+// ✅ Instant Employee/Address Search Bar + Clickable Status Filter Cards & Pills (Total / In / Out / Late / Forgotten / Screenshot)
+// ✅ Quick Prev/Next Day arrows (‹ / ›) + One-tap Quick CSV export of visible rows + full multi-filter Download Report modal
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import toast from 'react-hot-toast';
 import { useTheme } from '../../context/ThemeContext';
 import { supabase } from '../../services/supabase';
@@ -28,13 +17,14 @@ import {
   formatTime,
   getMonthName,
 } from '../../utils/helpers';
+import { addDaysIST } from '../../utils/timeUtils';
 import { buildCSV, downloadCSV, timestamp } from '../../utils/csvExport';
 import BottomNavigation from '../../components/BottomNavigation';
 import { THEME, isDark } from '../../utils/designTokens';
 import LocationTimeline from '../../components/LocationTimeline';
 
 // ============================================
-// ✅ SPECIFIC COLUMNS (avoid SELECT *)
+// SPECIFIC COLUMNS (avoid SELECT *)
 // ============================================
 const CHECKIN_COLUMNS =
   'id, employee_id, check_in_time, check_out_time, check_in_address, check_out_address, check_in_gps, check_out_gps, working_hours, status, forgotten_checkout';
@@ -62,6 +52,8 @@ export const AdminCheckinHistory = () => {
   const [filteredCheckins, setFilteredCheckins] = useState([]);
   const [filterDate, setFilterDate] = useState('');
   const [viewMode, setViewMode] = useState('today');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [stats, setStats] = useState({
     total: 0,
     checkedIn: 0,
@@ -84,16 +76,21 @@ export const AdminCheckinHistory = () => {
   const [companies, setCompanies] = useState([]);
   const [designations, setDesignations] = useState([]);
 
-  // ✅ Ref to trigger the hidden native date picker
   const dateInputRef = useRef(null);
 
-  const pageBg = dark ? THEME.dark.bg : THEME.greenBg;
-  const cardBg = dark ? THEME.dark.card : THEME.cardBg;
-  const textPrimary = dark ? THEME.dark.text : THEME.text;
-  const textSecondary = dark ? THEME.dark.textSecondary : THEME.textSecondary;
-  const textMuted = dark ? THEME.dark.textMuted : THEME.textMuted;
-  const border = dark ? THEME.dark.border : THEME.border;
-  const cardShadow = dark ? THEME.shadowDarkSm : THEME.shadowSm;
+  // Harmonized Slate/Navy Dark Theme Colors
+  const pageBg = dark ? '#0F172A' : '#F3F6F5';
+  const cardBg = dark ? '#1E293B' : '#FFFFFF';
+  const surfaceBg = dark ? '#0F172A' : '#F8FAFC';
+  const pillTrackBg = dark ? '#1E293B' : '#E2E8F0';
+  const pillActiveBg = dark ? '#334155' : '#FFFFFF';
+  const textPrimary = dark ? '#F8FAFC' : '#0F172A';
+  const textSecondary = dark ? '#CBD5E1' : '#475569';
+  const textMuted = dark ? '#94A3B8' : '#64748B';
+  const border = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.07)';
+  const cardShadow = dark
+    ? '0 8px 24px rgba(2, 6, 23, 0.45)'
+    : '0 4px 20px rgba(15, 23, 42, 0.04)';
 
   // ============================================
   // HELPER: normalize a date to "YYYY-MM-DD" IST
@@ -216,12 +213,12 @@ export const AdminCheckinHistory = () => {
     }
   };
 
-  // ✅ FIX: don't populate filterDate for "today" mode
   const loadTodayData = () => {
     const today = getTodayIST();
     const startDate = new Date(`${today}T00:00:00+05:30`).toISOString();
     const endDate = new Date(`${today}T23:59:59.999+05:30`).toISOString();
     setViewMode('today');
+    setStatusFilter('all');
     setFilterDate('');
     fetchCheckinHistory(startDate, endDate);
   };
@@ -237,6 +234,7 @@ export const AdminCheckinHistory = () => {
       `${year}-${mm}-${dd}T23:59:59.999+05:30`
     ).toISOString();
     setViewMode('month');
+    setStatusFilter('all');
     setFilterDate('');
     fetchCheckinHistory(startDate, endDate);
   };
@@ -251,31 +249,40 @@ export const AdminCheckinHistory = () => {
       `${filterDate}T23:59:59.999+05:30`
     ).toISOString();
     setViewMode('custom');
+    setStatusFilter('all');
+    fetchCheckinHistory(startDate, endDate);
+  };
+
+  const handleStepDate = (delta) => {
+    const base = filterDate || getTodayIST();
+    const nextDate = addDaysIST(base, delta);
+    if (!nextDate) return;
+    setFilterDate(nextDate);
+    setViewMode('custom');
+    setStatusFilter('all');
+    const startDate = new Date(`${nextDate}T00:00:00+05:30`).toISOString();
+    const endDate = new Date(`${nextDate}T23:59:59.999+05:30`).toISOString();
     fetchCheckinHistory(startDate, endDate);
   };
 
   const loadAllData = () => {
     setViewMode('all');
+    setStatusFilter('all');
     setFilterDate('');
     fetchCheckinHistory(null, null);
   };
 
-  // ✅ FIX: Open the date picker via ref when user clicks anywhere on the block
-  // Now includes native fallback (hidden input is tappable) for iOS Safari.
   const handleDateBlockClick = () => {
     if (!dateInputRef.current) return;
     try {
       if (typeof dateInputRef.current.showPicker === 'function') {
         dateInputRef.current.showPicker();
       }
-      // No fallback needed — the hidden input itself receives the tap
-      // directly (pointerEvents enabled) and opens the picker natively.
     } catch {
       // Native tap on the input handles the fallback
     }
   };
 
-  // ✅ FIX: Keyboard activation for the clickable date block (Enter / Space)
   const handleDateBlockKeyDown = (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -318,6 +325,117 @@ export const AdminCheckinHistory = () => {
     showDownloadModal,
     downloading,
   ]);
+
+  // ============================================
+  // CLIENT-SIDE SEARCH & STATUS FILTERING
+  // ============================================
+  const forgottenCount = useMemo(
+    () => filteredCheckins.filter((c) => !!c.forgotten_checkout).length,
+    [filteredCheckins]
+  );
+
+  const screenshotCount = useMemo(
+    () => filteredCheckins.filter((c) => !!c.timeline_screenshot_url).length,
+    [filteredCheckins]
+  );
+
+  const displayedCheckins = useMemo(() => {
+    let base = filteredCheckins;
+
+    if (statusFilter === 'in') {
+      base = base.filter((c) => c.status === 'Checked In');
+    } else if (statusFilter === 'out') {
+      base = base.filter(
+        (c) => c.status === 'Checked Out' || c.status === 'Checked Out (Late)'
+      );
+    } else if (statusFilter === 'late') {
+      base = base.filter((c) => c.status === 'Checked Out (Late)');
+    } else if (statusFilter === 'forgotten') {
+      base = base.filter((c) => !!c.forgotten_checkout);
+    } else if (statusFilter === 'screenshot') {
+      base = base.filter((c) => !!c.timeline_screenshot_url);
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return base;
+
+    return base.filter((c) => {
+      const empName = (c.employee?.name || '').toLowerCase();
+      const empId = (c.employee?.employee_id || '').toLowerCase();
+      const dept = (c.employee?.department || '').toLowerCase();
+      const inAddr = (c.check_in_address || '').toLowerCase();
+      const outAddr = (c.check_out_address || '').toLowerCase();
+      return (
+        empName.includes(q) ||
+        empId.includes(q) ||
+        dept.includes(q) ||
+        inAddr.includes(q) ||
+        outAddr.includes(q)
+      );
+    });
+  }, [filteredCheckins, statusFilter, searchQuery]);
+
+  // ============================================
+  // QUICK CSV EXPORT OF VISIBLE RECORDS
+  // ============================================
+  const handleQuickExportVisible = () => {
+    if (displayedCheckins.length === 0) {
+      toast.error('No visible records to export');
+      return;
+    }
+
+    const rows = displayedCheckins.map((c) => {
+      const checkInIST = c.check_in_time
+        ? new Date(c.check_in_time).toLocaleString('en-IN', {
+            timeZone: 'Asia/Kolkata',
+          })
+        : '';
+      const checkOutIST = c.check_out_time
+        ? new Date(c.check_out_time).toLocaleString('en-IN', {
+            timeZone: 'Asia/Kolkata',
+          })
+        : '';
+      const istDate = c.check_in_time
+        ? new Date(c.check_in_time).toLocaleDateString('en-CA', {
+            timeZone: 'Asia/Kolkata',
+          })
+        : '';
+      const [y, m, d] = istDate ? istDate.split('-') : ['', '', ''];
+      const displayDate = y && m && d ? `${d}-${m}-${y}` : '';
+
+      return {
+        employee_name: c.employee?.name || '',
+        employee_id: c.employee?.employee_id || '',
+        date: displayDate,
+        status: c.status || '',
+        check_in_time: checkInIST,
+        check_in_address: c.check_in_address || '',
+        check_out_time: checkOutIST,
+        check_out_address: c.check_out_address || '',
+        working_hours: c.working_hours ?? '',
+        forgotten_checkout: c.forgotten_checkout ? 'Yes' : 'No',
+      };
+    });
+
+    const columns = [
+      { key: 'employee_name', label: 'Employee Name' },
+      { key: 'employee_id', label: 'Employee ID' },
+      { key: 'date', label: 'Date' },
+      { key: 'status', label: 'Status' },
+      { key: 'check_in_time', label: 'Check In Time' },
+      { key: 'check_in_address', label: 'Check In Address' },
+      { key: 'check_out_time', label: 'Check Out Time' },
+      { key: 'check_out_address', label: 'Check Out Address' },
+      { key: 'working_hours', label: 'Working Hours' },
+      { key: 'forgotten_checkout', label: 'Forgotten Checkout' },
+    ];
+
+    const csv = buildCSV(rows, columns, {
+      textColumns: ['date', 'check_in_time', 'check_out_time'],
+    });
+    downloadCSV(`checkin-view-${timestamp()}.csv`, csv);
+    toast.success(`Exported ${rows.length} visible record(s)`);
+  };
 
   // ============================================
   // DOWNLOAD REPORT
@@ -394,7 +512,6 @@ export const AdminCheckinHistory = () => {
             })
           : '';
 
-        // ✅ FIX: single normalize — no double-parse
         const istDate = c.check_in_time
           ? new Date(c.check_in_time).toLocaleDateString('en-CA', {
               timeZone: 'Asia/Kolkata',
@@ -545,7 +662,7 @@ export const AdminCheckinHistory = () => {
     const item = selectedRecord;
     const statusColor =
       item.status === 'Checked In'
-        ? THEME.primary
+        ? '#16A34A'
         : item.status === 'Checked Out (Late)'
         ? THEME.amber
         : THEME.purple;
@@ -572,9 +689,9 @@ export const AdminCheckinHistory = () => {
 
     const screenshotBtnColors = hasScreenshot
       ? {
-          bg: THEME.primary + '12',
-          border: THEME.primary + '40',
-          color: THEME.primary,
+          bg: 'rgba(22, 163, 74, 0.12)',
+          border: 'rgba(22, 163, 74, 0.35)',
+          color: '#16A34A',
           icon: '📸',
           label: 'Screenshot',
         }
@@ -604,7 +721,7 @@ export const AdminCheckinHistory = () => {
           alignItems: 'center',
           justifyContent: 'center',
           padding: '16px',
-          background: 'rgba(0,0,0,0.6)',
+          background: 'rgba(2, 6, 23, 0.72)',
           backdropFilter: 'blur(6px)',
           zIndex: 1000,
         }}
@@ -619,7 +736,8 @@ export const AdminCheckinHistory = () => {
             width: '100%',
             maxHeight: '85vh',
             overflowY: 'auto',
-            boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+            border: `1px solid ${border}`,
+            boxShadow: '0 20px 60px rgba(2, 6, 23, 0.55)',
             fontFamily: THEME.font,
           }}
         >
@@ -648,7 +766,7 @@ export const AdminCheckinHistory = () => {
                   width: '44px',
                   height: '44px',
                   borderRadius: '50%',
-                  background: `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                  background: 'linear-gradient(135deg, #16A34A, #15803D)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -656,7 +774,7 @@ export const AdminCheckinHistory = () => {
                   fontWeight: 800,
                   color: '#FFFFFF',
                   flexShrink: 0,
-                  boxShadow: '0 3px 8px rgba(16,185,129,0.25)',
+                  boxShadow: '0 3px 8px rgba(22, 163, 74, 0.25)',
                 }}
               >
                 {item.employee?.name?.charAt(0).toUpperCase() || '?'}
@@ -740,9 +858,9 @@ export const AdminCheckinHistory = () => {
                     gap: 6,
                     padding: '6px 12px',
                     borderRadius: THEME.radiusPill,
-                    border: `1px solid ${THEME.primary}40`,
-                    background: THEME.primary + '12',
-                    color: THEME.primary,
+                    border: '1px solid rgba(22, 163, 74, 0.35)',
+                    background: 'rgba(22, 163, 74, 0.12)',
+                    color: '#16A34A',
                     fontSize: '11px',
                     fontWeight: 800,
                     cursor: 'pointer',
@@ -790,9 +908,9 @@ export const AdminCheckinHistory = () => {
                       width: 6,
                       height: 6,
                       borderRadius: '50%',
-                      background: THEME.primary,
+                      background: '#16A34A',
                       marginLeft: 2,
-                      boxShadow: `0 0 0 3px ${THEME.primary}30`,
+                      boxShadow: '0 0 0 3px rgba(22, 163, 74, 0.25)',
                     }}
                   />
                 )}
@@ -804,7 +922,7 @@ export const AdminCheckinHistory = () => {
           <div
             style={{
               position: 'relative',
-              background: dark ? '#0F172A' : '#F8FAFC',
+              background: surfaceBg,
               borderRadius: '12px',
               padding: '14px',
               paddingRight: '54px',
@@ -817,7 +935,7 @@ export const AdminCheckinHistory = () => {
               style={{
                 fontSize: '10px',
                 fontWeight: 800,
-                color: THEME.primary,
+                color: '#16A34A',
                 textTransform: 'uppercase',
                 letterSpacing: '0.5px',
                 marginBottom: '6px',
@@ -879,9 +997,9 @@ export const AdminCheckinHistory = () => {
                   width: '30px',
                   height: '30px',
                   borderRadius: '8px',
-                  border: `1px solid ${THEME.primary}40`,
-                  background: THEME.primary + '15',
-                  color: THEME.primary,
+                  border: '1px solid rgba(22, 163, 74, 0.35)',
+                  background: 'rgba(22, 163, 74, 0.14)',
+                  color: '#16A34A',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -912,7 +1030,7 @@ export const AdminCheckinHistory = () => {
           <div
             style={{
               position: 'relative',
-              background: dark ? '#0F172A' : '#F8FAFC',
+              background: surfaceBg,
               borderRadius: '12px',
               padding: '14px',
               paddingRight: '54px',
@@ -1024,7 +1142,7 @@ export const AdminCheckinHistory = () => {
               alignItems: 'center',
               padding: '12px 14px',
               borderRadius: '12px',
-              background: dark ? '#0F172A' : '#F8FAFC',
+              background: surfaceBg,
               border: `1px solid ${border}`,
               marginBottom: '10px',
             }}
@@ -1044,7 +1162,7 @@ export const AdminCheckinHistory = () => {
                 fontWeight: 800,
                 color:
                   item.working_hours > 8
-                    ? THEME.primary
+                    ? '#16A34A'
                     : item.working_hours > 4
                     ? THEME.amber
                     : THEME.red,
@@ -1079,12 +1197,12 @@ export const AdminCheckinHistory = () => {
               marginTop: '6px',
               borderRadius: THEME.radiusMd,
               border: 'none',
-              background: `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+              background: 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
               color: '#FFFFFF',
               fontWeight: 800,
               fontSize: '14px',
               cursor: 'pointer',
-              boxShadow: THEME.shadowGreen,
+              boxShadow: '0 4px 14px rgba(22, 163, 74, 0.35)',
               fontFamily: THEME.font,
               letterSpacing: '0.3px',
             }}
@@ -1113,7 +1231,7 @@ export const AdminCheckinHistory = () => {
           alignItems: 'center',
           justifyContent: 'center',
           padding: '16px',
-          background: 'rgba(0,0,0,0.85)',
+          background: 'rgba(2, 6, 23, 0.85)',
           backdropFilter: 'blur(8px)',
           zIndex: 1800,
         }}
@@ -1128,7 +1246,8 @@ export const AdminCheckinHistory = () => {
             width: '100%',
             maxHeight: '92vh',
             overflowY: 'auto',
-            boxShadow: '0 20px 60px rgba(0,0,0,0.5)',
+            border: `1px solid ${border}`,
+            boxShadow: '0 20px 60px rgba(2, 6, 23, 0.6)',
             fontFamily: THEME.font,
           }}
         >
@@ -1184,7 +1303,6 @@ export const AdminCheckinHistory = () => {
             </button>
           </div>
 
-          {/* ✅ FIX: img error fallback */}
           <img
             src={selectedRecord.timeline_screenshot_url}
             alt="Timeline screenshot"
@@ -1226,7 +1344,7 @@ export const AdminCheckinHistory = () => {
               marginTop: 12,
               fontSize: 11,
               fontWeight: 700,
-              color: THEME.primary,
+              color: '#16A34A',
               textDecoration: 'none',
             }}
           >
@@ -1241,14 +1359,14 @@ export const AdminCheckinHistory = () => {
               marginTop: 14,
               borderRadius: THEME.radiusMd,
               border: 'none',
-              background: `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+              background: 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
               color: '#FFFFFF',
               fontWeight: 800,
               fontSize: 14,
               cursor: 'pointer',
               fontFamily: THEME.font,
               letterSpacing: 0.3,
-              boxShadow: THEME.shadowGreen,
+              boxShadow: '0 4px 14px rgba(22, 163, 74, 0.35)',
             }}
           >
             Close
@@ -1282,7 +1400,7 @@ export const AdminCheckinHistory = () => {
           alignItems: 'center',
           justifyContent: 'center',
           padding: '16px',
-          background: 'rgba(0,0,0,0.75)',
+          background: 'rgba(2, 6, 23, 0.78)',
           backdropFilter: 'blur(8px)',
           zIndex: 1500,
         }}
@@ -1297,7 +1415,8 @@ export const AdminCheckinHistory = () => {
             width: '100%',
             maxHeight: '88vh',
             overflowY: 'auto',
-            boxShadow: '0 20px 60px rgba(0,0,0,0.4)',
+            border: `1px solid ${border}`,
+            boxShadow: '0 20px 60px rgba(2, 6, 23, 0.6)',
             fontFamily: THEME.font,
           }}
         >
@@ -1364,12 +1483,12 @@ export const AdminCheckinHistory = () => {
               marginTop: 16,
               borderRadius: THEME.radiusMd,
               border: 'none',
-              background: `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+              background: 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
               color: '#FFFFFF',
               fontWeight: 800,
               fontSize: '14px',
               cursor: 'pointer',
-              boxShadow: THEME.shadowGreen,
+              boxShadow: '0 4px 14px rgba(22, 163, 74, 0.35)',
               fontFamily: THEME.font,
               letterSpacing: '0.3px',
             }}
@@ -1395,40 +1514,63 @@ export const AdminCheckinHistory = () => {
         fontFamily: THEME.font,
       }}
     >
-      {/* HEADER */}
-      <div style={{ padding: '16px 16px 8px' }}>
+      {/* ============================================
+          VEC LOGO-HARMONIZED BOTANICAL IVORY & FOREST HERO HEADER
+         ============================================ */}
+      <div style={{ padding: '14px 16px 14px' }}>
         <div
           style={{
             background: dark
-              ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)'
-              : 'linear-gradient(135deg, #FFFFFF 0%, #F0FDF4 100%)',
-            borderRadius: THEME.radius2xl,
-            padding: '22px 20px 20px',
-            boxShadow: dark ? THEME.shadowDark : THEME.shadowLg,
-            border: `1px solid ${dark ? 'rgba(255,255,255,0.05)' : '#E6F5EE'}`,
+              ? 'linear-gradient(145deg, #1E293B 0%, #143326 65%, #1A4231 100%)'
+              : 'linear-gradient(145deg, #FFFFFF 0%, #F4FBF6 55%, #E6F7EC 100%)',
+            borderRadius: '26px',
+            padding: '20px 20px 18px',
+            boxShadow: dark
+              ? '0 16px 36px rgba(2, 6, 23, 0.55)'
+              : '0 14px 32px rgba(22, 101, 52, 0.11)',
+            border: dark
+              ? '1px solid rgba(134, 239, 172, 0.22)'
+              : '1.5px solid #BBF7D0',
             position: 'relative',
             overflow: 'hidden',
           }}
         >
+          {/* Top Lime-to-Forest Signature Accent Bar */}
           <div
             style={{
               position: 'absolute',
-              top: -60,
-              right: -60,
-              width: '160px',
-              height: '160px',
-              borderRadius: '50%',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: '4px',
               background:
-                'radial-gradient(circle, rgba(16,185,129,0.15) 0%, transparent 70%)',
+                'linear-gradient(90deg, #65A30D 0%, #22C55E 50%, #15803D 100%)',
               pointerEvents: 'none',
             }}
           />
 
+          {/* Subtle Leaf-Green Corner Glow */}
+          <div
+            style={{
+              position: 'absolute',
+              top: -55,
+              right: -45,
+              width: '175px',
+              height: '175px',
+              borderRadius: '50%',
+              background: dark
+                ? 'radial-gradient(circle, rgba(74, 222, 128, 0.14) 0%, transparent 70%)'
+                : 'radial-gradient(circle, rgba(34, 197, 94, 0.15) 0%, transparent 70%)',
+              pointerEvents: 'none',
+            }}
+          />
+
+          {/* Top Brand Row */}
           <div
             style={{
               display: 'flex',
               justifyContent: 'space-between',
-              alignItems: 'flex-start',
+              alignItems: 'center',
               marginBottom: '14px',
               position: 'relative',
               zIndex: 1,
@@ -1437,69 +1579,73 @@ export const AdminCheckinHistory = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
               <div
                 style={{
-                  width: '52px',
-                  height: '52px',
-                  borderRadius: THEME.radiusMd,
-                  background: dark ? '#0F172A' : '#FFFFFF',
+                  width: '48px',
+                  height: '48px',
+                  borderRadius: '15px',
+                  background: '#FFFFFF',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  boxShadow: '0 4px 12px rgba(16,185,129,0.15)',
-                  border: '1px solid #D1FAE5',
+                  boxShadow: dark
+                    ? '0 4px 14px rgba(0, 0, 0, 0.35)'
+                    : '0 6px 16px rgba(22, 101, 52, 0.12)',
+                  border: dark
+                    ? '1px solid rgba(134, 239, 172, 0.3)'
+                    : '1.5px solid #DCFCE7',
                   overflow: 'hidden',
+                  flexShrink: 0,
                 }}
               >
                 <img
                   src="/vision-earth-logo.png"
                   alt="Vision Earth"
-                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                  style={{ width: '90%', height: '90%', objectFit: 'contain' }}
                 />
               </div>
               <div>
                 <div
                   style={{
-                    fontSize: '16px',
-                    fontWeight: 800,
-                    color: textPrimary,
+                    fontSize: '15px',
+                    fontWeight: 900,
+                    color: dark ? '#F8FAFC' : '#14532D',
                     letterSpacing: '0.5px',
-                    lineHeight: 1.1,
+                    lineHeight: 1.15,
                   }}
                 >
-                  CHECK-IN
+                  CHECK-IN HISTORY
                 </div>
                 <div
                   style={{
-                    fontSize: '10px',
-                    fontWeight: 700,
-                    color: THEME.primary,
-                    letterSpacing: '3px',
+                    fontSize: '9.5px',
+                    fontWeight: 800,
+                    color: dark ? '#4ADE80' : '#16A34A',
+                    letterSpacing: '2.3px',
                     marginTop: '3px',
                   }}
                 >
-                  HISTORY
+                  GPS PUNCH LOGS
                 </div>
               </div>
             </div>
 
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-              {/* ✅ Blue download button style */}
               <button
+                type="button"
                 onClick={() => setShowDownloadModal(true)}
-                title="Download report"
+                title="Download full CSV report"
                 style={{
-                  width: '40px',
-                  height: '40px',
-                  borderRadius: '50%',
-                  border: 'none',
-                  background: dark
-                    ? 'rgba(59,130,246,0.15)'
-                    : 'linear-gradient(135deg, #DBEAFE, #BFDBFE)',
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: '12px',
+                  border: `1px solid ${
+                    dark ? 'rgba(74, 222, 128, 0.28)' : '#BBF7D0'
+                  }`,
+                  background: dark ? 'rgba(34, 197, 94, 0.14)' : '#F0FDF4',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  boxShadow: '0 4px 12px rgba(59,130,246,0.2)',
-                  color: dark ? '#60A5FA' : '#2563EB',
+                  color: dark ? '#4ADE80' : '#15803D',
                 }}
               >
                 <svg
@@ -1518,22 +1664,24 @@ export const AdminCheckinHistory = () => {
                 </svg>
               </button>
               <button
+                type="button"
                 onClick={toggleDark}
-                title={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+                aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
                 style={{
-                  width: '40px',
-                  height: '40px',
-                  borderRadius: '50%',
-                  border: 'none',
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: '12px',
+                  border: `1px solid ${
+                    dark ? 'rgba(148, 163, 184, 0.25)' : '#FDE68A'
+                  }`,
                   background: dark
-                    ? 'rgba(255,255,255,0.08)'
-                    : 'linear-gradient(135deg, #FEF3C7, #FDE68A)',
-                  fontSize: '16px',
+                    ? 'rgba(255, 255, 255, 0.08)'
+                    : 'linear-gradient(135deg, #FEF9C3, #FEF08A)',
+                  fontSize: '15px',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  boxShadow: '0 4px 12px rgba(245,158,11,0.2)',
                 }}
               >
                 {dark ? '☀️' : '🌙'}
@@ -1541,20 +1689,59 @@ export const AdminCheckinHistory = () => {
             </div>
           </div>
 
+          {/* Bottom Subtitle & Quick CSV Pill */}
           <div
             style={{
-              fontSize: '11px',
-              color: textMuted,
-              fontWeight: 500,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+              padding: '8px 12px',
+              background: dark
+                ? 'rgba(15, 23, 42, 0.45)'
+                : 'rgba(220, 252, 231, 0.65)',
+              borderRadius: '12px',
+              border: dark
+                ? '1px solid rgba(74, 222, 128, 0.18)'
+                : '1px solid #BBF7D0',
               position: 'relative',
               zIndex: 1,
             }}
           >
-            📍{' '}
-            {viewMode === 'today' && `Today · ${getTodayStr()}`}
-            {viewMode === 'month' && `${getMonthName(month)} ${year}`}
-            {viewMode === 'custom' && filterDate && formatDate(filterDate)}
-            {viewMode === 'all' && 'All Records'}
+            <span
+              style={{
+                fontSize: '11px',
+                color: dark ? '#BBF7D0' : '#14532D',
+                fontWeight: 600,
+              }}
+            >
+              📍{' '}
+              {viewMode === 'today' && `Today · ${getTodayStr()}`}
+              {viewMode === 'month' && `${getMonthName(month)} ${year}`}
+              {viewMode === 'custom' && filterDate && formatDate(filterDate)}
+              {viewMode === 'all' && 'All Records'}
+            </span>
+            <button
+              type="button"
+              onClick={handleQuickExportVisible}
+              title="Export visible records to CSV"
+              style={{
+                fontSize: '10px',
+                fontWeight: 800,
+                color: dark ? '#4ADE80' : '#15803D',
+                background: dark ? 'rgba(15, 23, 42, 0.55)' : '#FFFFFF',
+                padding: '3px 9px',
+                borderRadius: '999px',
+                border: dark
+                  ? '1px solid rgba(74, 222, 128, 0.25)'
+                  : '1px solid #BBF7D0',
+                whiteSpace: 'nowrap',
+                cursor: 'pointer',
+                fontFamily: THEME.font,
+              }}
+            >
+              📥 Quick CSV
+            </button>
           </div>
         </div>
       </div>
@@ -1566,11 +1753,9 @@ export const AdminCheckinHistory = () => {
             display: 'flex',
             gap: '4px',
             padding: '4px',
-            background: dark ? 'rgba(255,255,255,0.03)' : '#F1F5F9',
+            background: pillTrackBg,
             borderRadius: THEME.radiusPill,
-            border: `1px solid ${
-              dark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)'
-            }`,
+            border: `1px solid ${border}`,
           }}
         >
           {[
@@ -1588,17 +1773,13 @@ export const AdminCheckinHistory = () => {
                   padding: '9px 6px',
                   borderRadius: THEME.radiusPill,
                   border: 'none',
-                  background: active
-                    ? dark
-                      ? '#1E293B'
-                      : '#FFFFFF'
-                    : 'transparent',
-                  color: active ? THEME.primary : textSecondary,
+                  background: active ? pillActiveBg : 'transparent',
+                  color: active ? '#16A34A' : textSecondary,
                   fontWeight: active ? 800 : 600,
                   fontSize: '11px',
                   cursor: 'pointer',
                   transition: 'all 0.2s ease',
-                  boxShadow: active ? '0 2px 6px rgba(0,0,0,0.06)' : 'none',
+                  boxShadow: active ? '0 2px 6px rgba(0,0,0,0.12)' : 'none',
                   fontFamily: THEME.font,
                 }}
               >
@@ -1614,7 +1795,7 @@ export const AdminCheckinHistory = () => {
         <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
           <select
             value={month}
-            onChange={(e) => setMonth(parseInt(e.target.value))}
+            onChange={(e) => setMonth(parseInt(e.target.value, 10))}
             style={{
               flex: 1,
               padding: '11px 12px',
@@ -1644,7 +1825,7 @@ export const AdminCheckinHistory = () => {
           </select>
           <select
             value={year}
-            onChange={(e) => setYear(parseInt(e.target.value))}
+            onChange={(e) => setYear(parseInt(e.target.value, 10))}
             style={{
               flex: 1,
               padding: '11px 12px',
@@ -1674,8 +1855,29 @@ export const AdminCheckinHistory = () => {
           </select>
         </div>
 
-        {/* ✅ Click-anywhere-to-open date picker (keyboard accessible + iOS safe) */}
-        <div style={{ display: 'flex', gap: '8px' }}>
+        {/* Date Picker + Prev/Next Day Arrows + Search Button */}
+        <div style={{ display: 'flex', gap: '6px', marginBottom: '8px' }}>
+          <button
+            type="button"
+            onClick={() => handleStepDate(-1)}
+            title="Previous Day"
+            aria-label="Previous Day"
+            style={{
+              width: '36px',
+              borderRadius: THEME.radiusMd,
+              border: `1px solid ${border}`,
+              background: cardBg,
+              color: textPrimary,
+              fontSize: '15px',
+              fontWeight: 800,
+              cursor: 'pointer',
+              fontFamily: THEME.font,
+              flexShrink: 0,
+            }}
+          >
+            ‹
+          </button>
+
           <div
             role="button"
             tabIndex={0}
@@ -1720,8 +1922,6 @@ export const AdminCheckinHistory = () => {
               📅
             </span>
 
-            {/* Hidden native date input — receives tap on iOS Safari,
-                transparent and overlaid so it stays the click target */}
             <input
               ref={dateInputRef}
               type="date"
@@ -1746,31 +1946,109 @@ export const AdminCheckinHistory = () => {
           </div>
 
           <button
+            type="button"
+            onClick={() => handleStepDate(1)}
+            title="Next Day"
+            aria-label="Next Day"
+            style={{
+              width: '36px',
+              borderRadius: THEME.radiusMd,
+              border: `1px solid ${border}`,
+              background: cardBg,
+              color: textPrimary,
+              fontSize: '15px',
+              fontWeight: 800,
+              cursor: 'pointer',
+              fontFamily: THEME.font,
+              flexShrink: 0,
+            }}
+          >
+            ›
+          </button>
+
+          <button
             onClick={loadCustomDate}
             style={{
-              padding: '11px 18px',
+              padding: '11px 14px',
               borderRadius: THEME.radiusMd,
               border: 'none',
-              background: `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+              background: 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
               color: '#FFFFFF',
               fontWeight: 800,
               fontSize: '12px',
               cursor: 'pointer',
-              boxShadow: THEME.shadowGreen,
+              boxShadow: '0 4px 12px rgba(22, 163, 74, 0.28)',
               fontFamily: THEME.font,
               letterSpacing: '0.3px',
               display: 'flex',
               alignItems: 'center',
-              gap: '5px',
+              gap: '4px',
+              flexShrink: 0,
             }}
           >
             🔍 Search
           </button>
         </div>
+
+        {/* Instant Search Bar */}
+        <div style={{ position: 'relative' }}>
+          <span
+            style={{
+              position: 'absolute',
+              left: '13px',
+              top: '50%',
+              transform: 'translateY(-50%)',
+              fontSize: '13px',
+              pointerEvents: 'none',
+            }}
+          >
+            🔍
+          </span>
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Filter by employee name, ID, or GPS address..."
+            style={{
+              width: '100%',
+              padding: '10px 34px 10px 36px',
+              borderRadius: THEME.radiusMd,
+              border: `1px solid ${border}`,
+              background: cardBg,
+              color: textPrimary,
+              fontSize: '12px',
+              fontWeight: 600,
+              outline: 'none',
+              fontFamily: THEME.font,
+              boxSizing: 'border-box',
+            }}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+              style={{
+                position: 'absolute',
+                right: '10px',
+                top: '50%',
+                transform: 'translateY(-50%)',
+                background: 'none',
+                border: 'none',
+                color: textMuted,
+                fontSize: '13px',
+                cursor: 'pointer',
+                padding: '4px',
+              }}
+            >
+              ✕
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* STATS */}
-      <div style={{ padding: '0 16px 12px' }}>
+      {/* CLICKABLE STATS MATRIX */}
+      <div style={{ padding: '0 16px 10px' }}>
         <div
           style={{
             display: 'grid',
@@ -1779,57 +2057,137 @@ export const AdminCheckinHistory = () => {
           }}
         >
           {[
-            { value: stats.total, label: 'Total', color: THEME.blue, icon: '📊' },
-            { value: stats.checkedIn, label: 'In', color: THEME.primary, icon: '✓' },
-            { value: stats.checkedOut, label: 'Out', color: THEME.purple, icon: '↑' },
-            { value: stats.late, label: 'Late', color: THEME.amber, icon: '⏳' },
-          ].map((stat, idx) => (
-            <div
-              key={idx}
-              style={{
-                background: cardBg,
-                borderRadius: THEME.radiusMd,
-                padding: '10px 6px',
-                textAlign: 'center',
-                border: `1px solid ${border}`,
-                boxShadow: cardShadow,
-              }}
-            >
-              <div
+            { key: 'all', value: stats.total, label: 'Total', color: '#0EA5E9' },
+            { key: 'in', value: stats.checkedIn, label: 'In', color: '#16A34A' },
+            { key: 'out', value: stats.checkedOut, label: 'Out', color: '#8B5CF6' },
+            { key: 'late', value: stats.late, label: 'Late', color: '#F59E0B' },
+          ].map((stat) => {
+            const active = statusFilter === stat.key;
+            return (
+              <button
+                key={stat.key}
+                type="button"
+                onClick={() =>
+                  setStatusFilter((prev) => (prev === stat.key ? 'all' : stat.key))
+                }
                 style={{
-                  fontSize: '12px',
-                  marginBottom: '2px',
-                  opacity: 0.9,
+                  background: cardBg,
+                  borderRadius: '14px',
+                  padding: '11px 6px 9px',
+                  textAlign: 'center',
+                  border: `1.5px solid ${active ? stat.color : border}`,
+                  boxShadow: cardShadow,
+                  cursor: 'pointer',
+                  fontFamily: THEME.font,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
                 }}
               >
-                {stat.icon}
-              </div>
-              <div
-                style={{
-                  fontSize: '18px',
-                  fontWeight: 800,
-                  color: stat.color,
-                  lineHeight: 1,
-                  letterSpacing: '-0.5px',
-                }}
-              >
-                {stat.value}
-              </div>
-              <div
-                style={{
-                  fontSize: '8px',
-                  fontWeight: 700,
-                  color: textMuted,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.3px',
-                  marginTop: '3px',
-                }}
-              >
-                {stat.label}
-              </div>
-            </div>
-          ))}
+                <div
+                  style={{
+                    width: '18px',
+                    height: '3px',
+                    borderRadius: '999px',
+                    background: stat.color,
+                    marginBottom: '6px',
+                  }}
+                />
+                <div
+                  style={{
+                    fontSize: '19px',
+                    fontWeight: 900,
+                    color: textPrimary,
+                    lineHeight: 1,
+                    letterSpacing: '-0.5px',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  {stat.value}
+                </div>
+                <div
+                  style={{
+                    fontSize: '8.5px',
+                    fontWeight: 800,
+                    color: stat.color,
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.4px',
+                    marginTop: '4px',
+                  }}
+                >
+                  {stat.label}
+                </div>
+              </button>
+            );
+          })}
         </div>
+
+        {/* Extra Quick Pills if Forgotten or Screenshots exist */}
+        {(forgottenCount > 0 || screenshotCount > 0) && (
+          <div
+            style={{
+              display: 'flex',
+              gap: '6px',
+              marginTop: '8px',
+              flexWrap: 'wrap',
+            }}
+          >
+            {forgottenCount > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setStatusFilter((prev) =>
+                    prev === 'forgotten' ? 'all' : 'forgotten'
+                  )
+                }
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  border: `1px solid ${
+                    statusFilter === 'forgotten' ? '#F97316' : border
+                  }`,
+                  background:
+                    statusFilter === 'forgotten' ? '#F97316' : cardBg,
+                  color:
+                    statusFilter === 'forgotten' ? '#FFFFFF' : textSecondary,
+                  fontSize: '10px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  fontFamily: THEME.font,
+                }}
+              >
+                ⚠️ Forgotten ({forgottenCount})
+              </button>
+            )}
+            {screenshotCount > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setStatusFilter((prev) =>
+                    prev === 'screenshot' ? 'all' : 'screenshot'
+                  )
+                }
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  border: `1px solid ${
+                    statusFilter === 'screenshot' ? '#0EA5E9' : border
+                  }`,
+                  background:
+                    statusFilter === 'screenshot' ? '#0EA5E9' : cardBg,
+                  color:
+                    statusFilter === 'screenshot' ? '#FFFFFF' : textSecondary,
+                  fontSize: '10px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  fontFamily: THEME.font,
+                }}
+              >
+                📸 Screenshots ({screenshotCount})
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* RESULTS COUNT */}
@@ -1841,13 +2199,13 @@ export const AdminCheckinHistory = () => {
           fontWeight: 600,
         }}
       >
-        {filteredCheckins.length}{' '}
-        {filteredCheckins.length === 1 ? 'record' : 'records'} found
+        {displayedCheckins.length}{' '}
+        {displayedCheckins.length === 1 ? 'record' : 'records'} found
       </div>
 
       {/* LIST */}
       <div style={{ padding: '0 16px 16px' }}>
-        {filteredCheckins.length === 0 ? (
+        {displayedCheckins.length === 0 ? (
           <div
             style={{
               padding: '48px 24px',
@@ -1870,10 +2228,10 @@ export const AdminCheckinHistory = () => {
             </p>
           </div>
         ) : (
-          filteredCheckins.map((item, idx) => {
+          displayedCheckins.map((item, idx) => {
             const statusColor =
               item.status === 'Checked In'
-                ? THEME.primary
+                ? '#16A34A'
                 : item.status === 'Checked Out (Late)'
                 ? THEME.amber
                 : THEME.purple;
@@ -1923,7 +2281,7 @@ export const AdminCheckinHistory = () => {
                         width: '32px',
                         height: '32px',
                         borderRadius: '50%',
-                        background: `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                        background: 'linear-gradient(135deg, #16A34A, #15803D)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -1931,7 +2289,7 @@ export const AdminCheckinHistory = () => {
                         fontWeight: 800,
                         color: '#FFFFFF',
                         flexShrink: 0,
-                        boxShadow: '0 3px 8px rgba(16,185,129,0.25)',
+                        boxShadow: '0 3px 8px rgba(22, 163, 74, 0.25)',
                       }}
                     >
                       {item.employee?.name?.charAt(0).toUpperCase() || '?'}
@@ -1986,7 +2344,7 @@ export const AdminCheckinHistory = () => {
                 >
                   <div
                     style={{
-                      background: dark ? '#0F172A' : '#F8FAFC',
+                      background: surfaceBg,
                       borderRadius: '10px',
                       padding: '10px',
                       border: `1px solid ${border}`,
@@ -1996,7 +2354,7 @@ export const AdminCheckinHistory = () => {
                       style={{
                         fontSize: '9px',
                         fontWeight: 800,
-                        color: THEME.primary,
+                        color: '#16A34A',
                         textTransform: 'uppercase',
                         letterSpacing: '0.4px',
                         marginBottom: '4px',
@@ -2035,7 +2393,7 @@ export const AdminCheckinHistory = () => {
 
                   <div
                     style={{
-                      background: dark ? '#0F172A' : '#F8FAFC',
+                      background: surfaceBg,
                       borderRadius: '10px',
                       padding: '10px',
                       border: `1px solid ${border}`,
@@ -2107,7 +2465,7 @@ export const AdminCheckinHistory = () => {
                       fontWeight: 800,
                       color:
                         item.working_hours > 8
-                          ? THEME.primary
+                          ? '#16A34A'
                           : item.working_hours > 4
                           ? THEME.amber
                           : THEME.red,
@@ -2141,12 +2499,12 @@ export const AdminCheckinHistory = () => {
                       marginTop: '8px',
                       padding: '5px 10px',
                       borderRadius: '8px',
-                      background: THEME.primary + '12',
-                      color: THEME.primary,
+                      background: 'rgba(22, 163, 74, 0.12)',
+                      color: '#16A34A',
                       fontSize: '9px',
                       fontWeight: 800,
                       display: 'inline-block',
-                      border: `1px solid ${THEME.primary}30`,
+                      border: '1px solid rgba(22, 163, 74, 0.3)',
                       marginLeft: item.forgotten_checkout ? '6px' : 0,
                     }}
                   >
@@ -2194,7 +2552,7 @@ export const AdminCheckinHistory = () => {
             alignItems: 'center',
             justifyContent: 'center',
             padding: '16px',
-            background: 'rgba(0,0,0,0.6)',
+            background: 'rgba(2, 6, 23, 0.72)',
             backdropFilter: 'blur(6px)',
             zIndex: 2000,
           }}
@@ -2209,7 +2567,8 @@ export const AdminCheckinHistory = () => {
               width: '100%',
               maxHeight: '88vh',
               overflowY: 'auto',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+              border: `1px solid ${border}`,
+              boxShadow: '0 20px 60px rgba(2, 6, 23, 0.55)',
               fontFamily: THEME.font,
             }}
           >
@@ -2276,13 +2635,13 @@ export const AdminCheckinHistory = () => {
               </label>
               <select
                 value={dlYear}
-                onChange={(e) => setDlYear(parseInt(e.target.value))}
+                onChange={(e) => setDlYear(parseInt(e.target.value, 10))}
                 style={{
                   width: '100%',
                   padding: '11px 12px',
                   borderRadius: THEME.radiusMd,
                   border: `1px solid ${border}`,
-                  background: cardBg,
+                  background: surfaceBg,
                   color: textPrimary,
                   fontSize: '13px',
                   fontWeight: 600,
@@ -2318,7 +2677,9 @@ export const AdminCheckinHistory = () => {
                 value={dlMonth}
                 onChange={(e) =>
                   setDlMonth(
-                    e.target.value === 'all' ? 'all' : parseInt(e.target.value)
+                    e.target.value === 'all'
+                      ? 'all'
+                      : parseInt(e.target.value, 10)
                   )
                 }
                 style={{
@@ -2326,7 +2687,7 @@ export const AdminCheckinHistory = () => {
                   padding: '11px 12px',
                   borderRadius: THEME.radiusMd,
                   border: `1px solid ${border}`,
-                  background: cardBg,
+                  background: surfaceBg,
                   color: textPrimary,
                   fontSize: '13px',
                   fontWeight: 600,
@@ -2368,7 +2729,7 @@ export const AdminCheckinHistory = () => {
                     padding: '11px 12px',
                     borderRadius: THEME.radiusMd,
                     border: `1px solid ${border}`,
-                    background: cardBg,
+                    background: surfaceBg,
                     color: textPrimary,
                     fontSize: '13px',
                     fontWeight: 600,
@@ -2411,7 +2772,7 @@ export const AdminCheckinHistory = () => {
                     padding: '11px 12px',
                     borderRadius: THEME.radiusMd,
                     border: `1px solid ${border}`,
-                    background: cardBg,
+                    background: surfaceBg,
                     color: textPrimary,
                     fontSize: '13px',
                     fontWeight: 600,
@@ -2453,7 +2814,7 @@ export const AdminCheckinHistory = () => {
                   padding: '11px 12px',
                   borderRadius: THEME.radiusMd,
                   border: `1px solid ${border}`,
-                  background: cardBg,
+                  background: surfaceBg,
                   color: textPrimary,
                   fontSize: '13px',
                   fontWeight: 600,
@@ -2481,13 +2842,15 @@ export const AdminCheckinHistory = () => {
                 borderRadius: THEME.radiusMd,
                 border: 'none',
                 background: downloading
-                  ? textMuted
-                  : `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                  ? '#64748B'
+                  : 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
                 color: '#FFFFFF',
                 fontWeight: 800,
                 fontSize: '14px',
                 cursor: downloading ? 'wait' : 'pointer',
-                boxShadow: downloading ? 'none' : THEME.shadowGreen,
+                boxShadow: downloading
+                  ? 'none'
+                  : '0 4px 14px rgba(22, 163, 74, 0.35)',
                 fontFamily: THEME.font,
                 letterSpacing: '0.3px',
               }}

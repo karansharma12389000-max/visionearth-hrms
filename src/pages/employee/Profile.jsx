@@ -1,7 +1,9 @@
 // src/pages/employee/Profile.jsx
 //
-// Vision Earth HRMS — Premium Profile (FINAL — MODALS WORK)
+// Vision Earth HRMS — Executive Profile Page
 //
+// ✅ VEC Logo-Harmonized Botanical Ivory & Forest-Emerald Hero Header
+// ✅ Harmonized Dark Slate/Navy theme (#0F172A / #1E293B)
 // ✅ Modals rendered via Portal → never blink
 // ✅ Live data fetch (mount + focus + 30s + Realtime)
 // ✅ No re-render loop (fetch does NOT touch AuthContext)
@@ -60,7 +62,6 @@ export const Profile = () => {
   const [editData, setEditData] = useState(emptyEditData);
   const [editLoading, setEditLoading] = useState(false);
 
-  // Stable refs
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -71,15 +72,17 @@ export const Profile = () => {
   }, []);
 
   // ============================================
-  // THEME
+  // HARMONIZED SLATE/NAVY & BOTANICAL THEME
   // ============================================
-  const pageBg = dark ? THEME.dark.bg : THEME.greenBg;
-  const cardBg = dark ? THEME.dark.card : THEME.cardBg;
-  const textPrimary = dark ? THEME.dark.text : THEME.text;
-  const textSecondary = dark ? THEME.dark.textSecondary : THEME.textSecondary;
-  const textMuted = dark ? THEME.dark.textMuted : THEME.textMuted;
-  const border = dark ? THEME.dark.border : THEME.border;
-  const cardShadow = dark ? THEME.shadowDarkSm : THEME.shadowSm;
+  const pageBg = dark ? '#0F172A' : '#F3F6F5';
+  const cardBg = dark ? '#1E293B' : '#FFFFFF';
+  const textPrimary = dark ? '#F8FAFC' : '#0F172A';
+  const textSecondary = dark ? '#CBD5E1' : '#475569';
+  const textMuted = dark ? '#94A3B8' : '#64748B';
+  const border = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.07)';
+  const cardShadow = dark
+    ? '0 8px 24px rgba(2, 6, 23, 0.45)'
+    : '0 4px 20px rgba(15, 23, 42, 0.04)';
 
   // ============================================
   // IDENTITY
@@ -88,7 +91,6 @@ export const Profile = () => {
   const identityColumn = isDemoUser ? 'email' : 'id';
   const identityValue = isDemoUser ? user?.email : user?.id;
 
-  // Merged source — prefers live data, falls back to AuthContext
   const source = liveProfile || user || {};
 
   // ============================================
@@ -110,34 +112,27 @@ export const Profile = () => {
       }
 
       if (!data || !mountedRef.current) return;
-
-      // 🔑 Only update LOCAL state — no updateUser() call here.
-      //    This prevents re-renders that break modals.
       setLiveProfile(data);
     } catch (err) {
       console.warn('Profile fetch failed:', err);
     }
   }, [identityColumn, identityValue]);
 
-  // Fetch on mount
   useEffect(() => {
     loadLiveProfile();
   }, [loadLiveProfile]);
 
-  // Fetch on window focus
   useEffect(() => {
     const onFocus = () => loadLiveProfile();
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [loadLiveProfile]);
 
-  // Poll every 30s
   useEffect(() => {
     const id = setInterval(loadLiveProfile, 30000);
     return () => clearInterval(id);
   }, [loadLiveProfile]);
 
-  // Realtime — instant updates
   useEffect(() => {
     if (!identityValue) return;
 
@@ -153,7 +148,6 @@ export const Profile = () => {
         },
         (payload) => {
           if (!payload?.new || !mountedRef.current) return;
-          // 🔑 Only local state — no re-render cascade
           setLiveProfile(payload.new);
         }
       )
@@ -169,7 +163,7 @@ export const Profile = () => {
   }, [identityColumn, identityValue]);
 
   // ============================================
-  // MODAL OPENERS — STABLE (empty deps)
+  // MODAL OPENERS
   // ============================================
   const openEditModal = useCallback(() => {
     const s = source || {};
@@ -197,7 +191,6 @@ export const Profile = () => {
     setPasswordData(emptyPasswordData());
   }, []);
 
-  // ESC closes modals
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
@@ -208,7 +201,6 @@ export const Profile = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [showChangePassword, isEditing, closePasswordModal]);
 
-  // Body scroll lock while modal open
   useEffect(() => {
     const anyOpen = isEditing || showChangePassword;
     if (!anyOpen) return;
@@ -220,23 +212,23 @@ export const Profile = () => {
   }, [isEditing, showChangePassword]);
 
   // ============================================
-  // PROFILE FIELDS (memoized)
+  // PROFILE FIELDS
   // ============================================
   const profileFields = useMemo(() => {
     const s = source || {};
     return [
       { label: 'Employee ID', value: s.employee_id || '-', icon: '🆔', color: '#6366F1' },
-      { label: 'Email', value: s.email || '-', icon: '✉️', color: '#3B82F6' },
-      { label: 'Department', value: s.department || 'N/A', icon: '🏢', color: '#10B981' },
+      { label: 'Email', value: s.email || '-', icon: '✉️', color: '#0EA5E9' },
+      { label: 'Department', value: s.department || 'N/A', icon: '🏢', color: '#16A34A' },
       { label: 'Designation', value: s.designation || 'N/A', icon: '💼', color: '#F59E0B' },
       { label: 'Reporting Location', value: s.reporting_location || '-', icon: '📍', color: '#EF4444' },
       { label: 'Phone', value: s.phone || '-', icon: '📞', color: '#8B5CF6' },
-      { label: 'Role', value: s.role || 'Employee', icon: '👑', color: '#F97316' },
+      { label: 'Role', value: s.role || 'Employee', icon: '👑', color: '#0D9488' },
     ];
   }, [source]);
 
   // ============================================
-  // MENU ITEMS (memoized)
+  // MENU ITEMS
   // ============================================
   const menuItems = useMemo(() => {
     const baseItems = [
@@ -253,7 +245,7 @@ export const Profile = () => {
         icon: '✏️',
         label: 'Edit Profile',
         subtitle: 'Update personal information',
-        color: '#3B82F6',
+        color: '#0EA5E9',
         onClick: openEditModal,
       },
       {
@@ -261,7 +253,7 @@ export const Profile = () => {
         icon: '⚙️',
         label: 'App Settings',
         subtitle: 'Notifications, theme, privacy',
-        color: '#10B981',
+        color: '#16A34A',
         onClick: () => toast.info('App settings coming soon!'),
       },
       {
@@ -392,7 +384,6 @@ export const Profile = () => {
       toast.success('Profile updated successfully!');
       setIsEditing(false);
 
-      // 🔑 Only here do we sync AuthContext (user explicitly saved)
       if (typeof updateUser === 'function') {
         updateUser({
           name: updateData.name,
@@ -405,7 +396,6 @@ export const Profile = () => {
         });
       }
 
-      // Re-fetch to confirm
       await loadLiveProfile();
     } catch (error) {
       console.error('Error updating profile:', error);
@@ -432,7 +422,6 @@ export const Profile = () => {
           aria-modal="true"
           aria-labelledby="edit-profile-title"
           onClick={(e) => {
-            // Close ONLY if the click was directly on the backdrop
             if (e.target === e.currentTarget) setIsEditing(false);
           }}
           style={{
@@ -442,7 +431,7 @@ export const Profile = () => {
             alignItems: 'center',
             justifyContent: 'center',
             padding: '16px',
-            background: 'rgba(0,0,0,0.6)',
+            background: 'rgba(2, 6, 23, 0.72)',
             backdropFilter: 'blur(6px)',
             WebkitBackdropFilter: 'blur(6px)',
             zIndex: 99999,
@@ -458,7 +447,8 @@ export const Profile = () => {
               width: '100%',
               maxHeight: '90vh',
               overflowY: 'auto',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+              border: `1px solid ${border}`,
+              boxShadow: '0 20px 60px rgba(2, 6, 23, 0.5)',
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -610,13 +600,15 @@ export const Profile = () => {
                   borderRadius: THEME.radiusMd,
                   border: 'none',
                   background: editLoading
-                    ? '#94A3B8'
-                    : `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                    ? '#64748B'
+                    : 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
                   color: '#FFFFFF',
                   fontWeight: 800,
                   fontSize: '13px',
                   cursor: editLoading ? 'not-allowed' : 'pointer',
-                  boxShadow: editLoading ? 'none' : THEME.shadowGreen,
+                  boxShadow: editLoading
+                    ? 'none'
+                    : '0 4px 14px rgba(22, 163, 74, 0.35)',
                   fontFamily: THEME.font,
                   letterSpacing: '0.3px',
                 }}
@@ -646,7 +638,7 @@ export const Profile = () => {
             alignItems: 'center',
             justifyContent: 'center',
             padding: '16px',
-            background: 'rgba(0,0,0,0.6)',
+            background: 'rgba(2, 6, 23, 0.72)',
             backdropFilter: 'blur(6px)',
             WebkitBackdropFilter: 'blur(6px)',
             zIndex: 99999,
@@ -662,7 +654,8 @@ export const Profile = () => {
               width: '100%',
               maxHeight: '90vh',
               overflowY: 'auto',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.3)',
+              border: `1px solid ${border}`,
+              boxShadow: '0 20px 60px rgba(2, 6, 23, 0.5)',
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -795,13 +788,15 @@ export const Profile = () => {
                   borderRadius: THEME.radiusMd,
                   border: 'none',
                   background: loading
-                    ? '#94A3B8'
-                    : `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+                    ? '#64748B'
+                    : 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
                   color: '#FFFFFF',
                   fontWeight: 800,
                   fontSize: '13px',
                   cursor: loading ? 'not-allowed' : 'pointer',
-                  boxShadow: loading ? 'none' : THEME.shadowGreen,
+                  boxShadow: loading
+                    ? 'none'
+                    : '0 4px 14px rgba(22, 163, 74, 0.35)',
                   fontFamily: THEME.font,
                   letterSpacing: '0.3px',
                 }}
@@ -829,40 +824,64 @@ export const Profile = () => {
         fontFamily: THEME.font,
       }}
     >
-      {/* HEADER */}
-      <div style={{ padding: '16px 16px 8px' }}>
+      {/* ============================================
+          VEC LOGO-HARMONIZED BOTANICAL IVORY & FOREST HERO HEADER
+         ============================================ */}
+      <div style={{ padding: '14px 16px 14px' }}>
         <div
           style={{
             background: dark
-              ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)'
-              : 'linear-gradient(135deg, #FFFFFF 0%, #F0FDF4 100%)',
-            borderRadius: THEME.radius2xl,
-            padding: '22px 20px 20px',
-            boxShadow: dark ? THEME.shadowDark : THEME.shadowLg,
-            border: `1px solid ${dark ? 'rgba(255,255,255,0.05)' : '#E6F5EE'}`,
+              ? 'linear-gradient(145deg, #1E293B 0%, #143326 65%, #1A4231 100%)'
+              : 'linear-gradient(145deg, #FFFFFF 0%, #F4FBF6 55%, #E6F7EC 100%)',
+            borderRadius: '26px',
+            padding: '20px 20px 18px',
+            boxShadow: dark
+              ? '0 16px 36px rgba(2, 6, 23, 0.55)'
+              : '0 14px 32px rgba(22, 101, 52, 0.11)',
+            border: dark
+              ? '1px solid rgba(134, 239, 172, 0.22)'
+              : '1.5px solid #BBF7D0',
             position: 'relative',
             overflow: 'hidden',
           }}
         >
+          {/* Top Lime-to-Forest Signature Accent Bar */}
           <div
             style={{
               position: 'absolute',
-              top: -60,
-              right: -60,
-              width: '160px',
-              height: '160px',
-              borderRadius: '50%',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: '4px',
               background:
-                'radial-gradient(circle, rgba(16,185,129,0.15) 0%, transparent 70%)',
+                'linear-gradient(90deg, #65A30D 0%, #22C55E 50%, #15803D 100%)',
               pointerEvents: 'none',
             }}
           />
+
+          {/* Subtle Leaf-Green Corner Glow */}
+          <div
+            style={{
+              position: 'absolute',
+              top: -55,
+              right: -45,
+              width: '175px',
+              height: '175px',
+              borderRadius: '50%',
+              background: dark
+                ? 'radial-gradient(circle, rgba(74, 222, 128, 0.14) 0%, transparent 70%)'
+                : 'radial-gradient(circle, rgba(34, 197, 94, 0.15) 0%, transparent 70%)',
+              pointerEvents: 'none',
+            }}
+          />
+
+          {/* Top Brand Row */}
           <div
             style={{
               display: 'flex',
               justifyContent: 'space-between',
-              alignItems: 'flex-start',
-              marginBottom: '16px',
+              alignItems: 'center',
+              marginBottom: '14px',
               position: 'relative',
               zIndex: 1,
             }}
@@ -870,85 +889,126 @@ export const Profile = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
               <div
                 style={{
-                  width: '52px',
-                  height: '52px',
-                  borderRadius: THEME.radiusMd,
-                  background: dark ? '#0F172A' : '#FFFFFF',
+                  width: '48px',
+                  height: '48px',
+                  borderRadius: '15px',
+                  background: '#FFFFFF',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  boxShadow: '0 4px 12px rgba(16,185,129,0.15)',
-                  border: '1px solid #D1FAE5',
+                  boxShadow: dark
+                    ? '0 4px 14px rgba(0, 0, 0, 0.35)'
+                    : '0 6px 16px rgba(22, 101, 52, 0.12)',
+                  border: dark
+                    ? '1px solid rgba(134, 239, 172, 0.3)'
+                    : '1.5px solid #DCFCE7',
                   overflow: 'hidden',
+                  flexShrink: 0,
                 }}
               >
                 <img
                   src="/vision-earth-logo.png"
                   alt="Vision Earth"
-                  width="52"
-                  height="52"
-                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                  width="48"
+                  height="48"
+                  style={{ width: '90%', height: '90%', objectFit: 'contain' }}
                 />
               </div>
               <div>
                 <div
                   style={{
-                    fontSize: '16px',
-                    fontWeight: 800,
-                    color: textPrimary,
+                    fontSize: '15px',
+                    fontWeight: 900,
+                    color: dark ? '#F8FAFC' : '#14532D',
                     letterSpacing: '0.5px',
-                    lineHeight: 1.1,
+                    lineHeight: 1.15,
                   }}
                 >
-                  PROFILE
+                  MY PROFILE
                 </div>
                 <div
                   style={{
-                    fontSize: '10px',
-                    fontWeight: 700,
-                    color: THEME.primary,
-                    letterSpacing: '3px',
+                    fontSize: '9.5px',
+                    fontWeight: 800,
+                    color: dark ? '#4ADE80' : '#16A34A',
+                    letterSpacing: '2.3px',
                     marginTop: '3px',
                   }}
                 >
-                  ACCOUNT
+                  ACCOUNT & SETTINGS
                 </div>
               </div>
             </div>
+
             <button
               type="button"
               onClick={toggleDark}
               aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
               style={{
-                width: '40px',
-                height: '40px',
-                borderRadius: '50%',
-                border: 'none',
+                width: '38px',
+                height: '38px',
+                borderRadius: '12px',
+                border: `1px solid ${
+                  dark ? 'rgba(148, 163, 184, 0.25)' : '#FDE68A'
+                }`,
                 background: dark
-                  ? 'rgba(255,255,255,0.08)'
-                  : 'linear-gradient(135deg, #FEF3C7, #FDE68A)',
-                fontSize: '16px',
+                  ? 'rgba(255, 255, 255, 0.08)'
+                  : 'linear-gradient(135deg, #FEF9C3, #FEF08A)',
+                fontSize: '15px',
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                boxShadow: '0 4px 12px rgba(245,158,11,0.2)',
               }}
             >
               {dark ? '☀️' : '🌙'}
             </button>
           </div>
+
+          {/* Bottom Subtitle Strip */}
           <div
             style={{
-              fontSize: '11px',
-              color: textMuted,
-              letterSpacing: '0.8px',
-              fontWeight: 500,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+              padding: '8px 12px',
+              background: dark
+                ? 'rgba(15, 23, 42, 0.45)'
+                : 'rgba(220, 252, 231, 0.65)',
+              borderRadius: '12px',
+              border: dark
+                ? '1px solid rgba(74, 222, 128, 0.18)'
+                : '1px solid #BBF7D0',
               position: 'relative',
               zIndex: 1,
             }}
           >
-            👤 Manage your account and preferences
+            <span
+              style={{
+                fontSize: '11px',
+                color: dark ? '#BBF7D0' : '#14532D',
+                fontWeight: 600,
+              }}
+            >
+              👤 Manage your personal details & security
+            </span>
+            <span
+              style={{
+                fontSize: '10px',
+                fontWeight: 800,
+                color: dark ? '#4ADE80' : '#15803D',
+                background: dark ? 'rgba(15, 23, 42, 0.55)' : '#FFFFFF',
+                padding: '3px 9px',
+                borderRadius: '999px',
+                border: dark
+                  ? '1px solid rgba(74, 222, 128, 0.25)'
+                  : '1px solid #BBF7D0',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {source.employee_id || 'ID'}
+            </span>
           </div>
         </div>
       </div>
@@ -957,61 +1017,31 @@ export const Profile = () => {
       <div style={{ padding: '0 16px 16px' }}>
         <div
           style={{
-            background: dark
-              ? 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)'
-              : 'linear-gradient(135deg, #ECFDF5 0%, #D1FAE5 100%)',
-            borderRadius: THEME.radiusXl,
-            padding: '24px 20px',
+            background: cardBg,
+            borderRadius: '22px',
+            padding: '22px 20px',
             textAlign: 'center',
             position: 'relative',
             overflow: 'hidden',
-            border: `1px solid ${dark ? 'rgba(16,185,129,0.2)' : '#A7F3D0'}`,
+            border: `1px solid ${border}`,
             boxShadow: cardShadow,
           }}
         >
           <div
             style={{
-              position: 'absolute',
-              top: -30,
-              right: -30,
-              width: '120px',
-              height: '120px',
+              width: '82px',
+              height: '82px',
               borderRadius: '50%',
-              background:
-                'radial-gradient(circle, rgba(16,185,129,0.2) 0%, transparent 70%)',
-              pointerEvents: 'none',
-            }}
-          />
-          <div
-            style={{
-              position: 'absolute',
-              bottom: -40,
-              left: -40,
-              width: '140px',
-              height: '140px',
-              borderRadius: '50%',
-              background:
-                'radial-gradient(circle, rgba(16,185,129,0.15) 0%, transparent 70%)',
-              pointerEvents: 'none',
-            }}
-          />
-          <div
-            style={{
-              width: '88px',
-              height: '88px',
-              borderRadius: '50%',
-              margin: '0 auto 14px',
-              background: `linear-gradient(135deg, ${THEME.primary}, ${THEME.primaryDark})`,
+              margin: '0 auto 12px',
+              background: 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              fontSize: '34px',
+              fontSize: '32px',
               fontWeight: 800,
               color: '#FFFFFF',
-              boxShadow: '0 8px 24px rgba(16,185,129,0.4)',
-              position: 'relative',
-              zIndex: 1,
-              border: '4px solid rgba(255,255,255,0.5)',
+              boxShadow: '0 8px 22px rgba(22, 163, 74, 0.32)',
+              border: `3px solid ${dark ? 'rgba(74, 222, 128, 0.35)' : '#DCFCE7'}`,
             }}
           >
             {source.name?.charAt(0).toUpperCase() || '👤'}
@@ -1022,9 +1052,7 @@ export const Profile = () => {
               fontWeight: 800,
               color: textPrimary,
               letterSpacing: '-0.3px',
-              marginBottom: '4px',
-              position: 'relative',
-              zIndex: 1,
+              marginBottom: '3px',
             }}
           >
             {source.name || 'User'}
@@ -1032,34 +1060,30 @@ export const Profile = () => {
           <div
             style={{
               fontSize: '12px',
-              color: textSecondary,
+              color: textMuted,
               fontWeight: 600,
-              marginBottom: '10px',
-              position: 'relative',
-              zIndex: 1,
+              marginBottom: '12px',
             }}
           >
-            {source.employee_id || 'N/A'}
+            {source.designation || source.department || source.employee_id || 'N/A'}
           </div>
           <div
             style={{
               display: 'flex',
-              gap: '6px',
+              gap: '8px',
               justifyContent: 'center',
               flexWrap: 'wrap',
-              position: 'relative',
-              zIndex: 1,
             }}
           >
             <span
               style={{
                 padding: '4px 12px',
-                borderRadius: THEME.radiusPill,
-                fontSize: '10px',
+                borderRadius: '999px',
+                fontSize: '10.5px',
                 fontWeight: 800,
-                background: 'rgba(59,130,246,0.15)',
-                color: THEME.blue,
-                border: `1px solid ${THEME.blue}30`,
+                background: 'rgba(14, 165, 233, 0.14)',
+                color: '#0EA5E9',
+                border: '1px solid rgba(14, 165, 233, 0.3)',
                 letterSpacing: '0.3px',
               }}
             >
@@ -1068,15 +1092,15 @@ export const Profile = () => {
             <span
               style={{
                 padding: '4px 12px',
-                borderRadius: THEME.radiusPill,
-                fontSize: '10px',
+                borderRadius: '999px',
+                fontSize: '10.5px',
                 fontWeight: 800,
-                background: 'rgba(16,185,129,0.15)',
-                color: THEME.primary,
-                border: `1px solid ${THEME.primary}30`,
-                display: 'flex',
+                background: 'rgba(22, 163, 74, 0.14)',
+                color: '#16A34A',
+                border: '1px solid rgba(22, 163, 74, 0.3)',
+                display: 'inline-flex',
                 alignItems: 'center',
-                gap: '4px',
+                gap: '5px',
                 letterSpacing: '0.3px',
               }}
             >
@@ -1085,8 +1109,8 @@ export const Profile = () => {
                   width: '6px',
                   height: '6px',
                   borderRadius: '50%',
-                  background: THEME.primary,
-                  boxShadow: `0 0 0 3px ${THEME.primary}30`,
+                  background: '#16A34A',
+                  boxShadow: '0 0 0 3px rgba(22, 163, 74, 0.22)',
                 }}
               />
               Active
@@ -1302,7 +1326,7 @@ export const Profile = () => {
             padding: '14px',
             borderRadius: THEME.radiusLg,
             border: `1.5px solid ${THEME.red}30`,
-            background: dark ? 'rgba(239,68,68,0.08)' : THEME.redSoft,
+            background: dark ? 'rgba(239,68,68,0.1)' : THEME.redSoft,
             color: THEME.red,
             fontWeight: 800,
             fontSize: '14px',
@@ -1323,36 +1347,53 @@ export const Profile = () => {
         <div
           style={{
             padding: '14px 16px',
-            background: dark
-              ? 'linear-gradient(135deg, rgba(16,185,129,0.08), rgba(5,150,105,0.04))'
-              : 'linear-gradient(135deg, #ECFDF5 0%, #D1FAE5 100%)',
-            borderRadius: THEME.radiusLg,
-            border: `1px solid ${dark ? 'rgba(16,185,129,0.2)' : '#A7F3D0'}`,
-            textAlign: 'center',
+            background: cardBg,
+            borderRadius: '18px',
+            border: `1px solid ${border}`,
+            boxShadow: cardShadow,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
           }}
         >
-          <div style={{ fontSize: '16px', marginBottom: '4px' }}>🌿</div>
           <div
             style={{
-              fontSize: '11px',
-              fontStyle: 'italic',
-              color: dark ? THEME.primaryLight : THEME.primaryDeep,
-              fontWeight: 600,
-              lineHeight: 1.4,
+              width: '34px',
+              height: '34px',
+              borderRadius: '11px',
+              background: dark ? 'rgba(22, 163, 74, 0.16)' : '#DCFCE7',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: '16px',
+              flexShrink: 0,
             }}
           >
-            "People · Projects · A Greener Tomorrow"
+            🌿
           </div>
-          <div
-            style={{
-              fontSize: '9px',
-              color: textMuted,
-              marginTop: '6px',
-              fontWeight: 600,
-              letterSpacing: '0.5px',
-            }}
-          >
-            VISION EARTH HRMS v1.0
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div
+              style={{
+                fontSize: '12px',
+                fontStyle: 'italic',
+                color: textSecondary,
+                fontWeight: 600,
+                lineHeight: 1.4,
+              }}
+            >
+              "People · Projects · A Greener Tomorrow"
+            </div>
+            <div
+              style={{
+                fontSize: '9px',
+                color: textMuted,
+                marginTop: '3px',
+                fontWeight: 700,
+                letterSpacing: '0.5px',
+              }}
+            >
+              VISION EARTH HRMS v1.0
+            </div>
           </div>
         </div>
       </div>
