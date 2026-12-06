@@ -3,8 +3,8 @@
   <head>
     <meta charset="UTF-8" />
 
-    <!-- Favicon — Vision Earth logo -->
-    <link rel="icon" type="image/png" href="/vision-earth-logo.png" />
+    <!-- Favicon — Vision Earth PWA logo -->
+    <link id="dynamic-favicon" rel="icon" type="image/png" href="/pwa-logo.png" />
 
     <meta
       name="viewport"
@@ -33,13 +33,13 @@
     <meta name="msapplication-TileColor" content="#10B981" />
     <meta name="msapplication-tap-highlight" content="no" />
 
-    <!-- PWA Icons — Vision Earth logo -->
-    <link rel="apple-touch-icon" href="/vision-earth-logo.png" />
-    <link rel="apple-touch-icon" sizes="152x152" href="/vision-earth-logo.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/vision-earth-logo.png" />
-    <link rel="apple-touch-icon" sizes="167x167" href="/vision-earth-logo.png" />
-    <link rel="icon" type="image/png" sizes="192x192" href="/vision-earth-logo.png" />
-    <link rel="icon" type="image/png" sizes="512x512" href="/vision-earth-logo.png" />
+    <!-- PWA Icons — Vision Earth PWA logo -->
+    <link id="apple-icon-default" rel="apple-touch-icon" href="/pwa-logo.png" />
+    <link id="apple-icon-152" rel="apple-touch-icon" sizes="152x152" href="/pwa-logo.png" />
+    <link id="apple-icon-180" rel="apple-touch-icon" sizes="180x180" href="/pwa-logo.png" />
+    <link id="apple-icon-167" rel="apple-touch-icon" sizes="167x167" href="/pwa-logo.png" />
+    <link id="icon-192" rel="icon" type="image/png" sizes="192x192" href="/pwa-logo.png" />
+    <link id="icon-512" rel="icon" type="image/png" sizes="512x512" href="/pwa-logo.png" />
 
     <!-- Manifest -->
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -48,8 +48,76 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 
-    <!-- PWA Install Banner — Vision Earth styled -->
+    <!-- Startup Splash Screen & PWA Install Banner Styles -->
     <style>
+      #app-boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
+        background: #ffffff;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        transition: opacity 0.35s ease, visibility 0.35s ease;
+      }
+      #app-boot-splash.splash-hidden {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      .splash-logo-frame {
+        width: min(260px, 72vw);
+        aspect-ratio: 1 / 1;
+        background: #ffffff;
+        border-radius: 28px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 18px;
+        box-sizing: border-box;
+        animation: splashPulse 1.6s ease-in-out infinite;
+      }
+      .splash-logo-frame img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+      }
+      .splash-loader {
+        margin-top: 24px;
+        width: 140px;
+        height: 4px;
+        border-radius: 999px;
+        background: #dcfce7;
+        overflow: hidden;
+      }
+      .splash-loader-bar {
+        width: 45%;
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #65a30d, #22c55e, #15803d);
+        animation: splashSlide 1.1s ease-in-out infinite;
+      }
+      @keyframes splashPulse {
+        0%,
+        100% {
+          transform: scale(1);
+        }
+        50% {
+          transform: scale(1.025);
+        }
+      }
+      @keyframes splashSlide {
+        0% {
+          transform: translateX(-100%);
+        }
+        100% {
+          transform: translateX(260%);
+        }
+      }
+
       .pwa-install-banner {
         position: fixed;
         bottom: 90px;
@@ -150,11 +218,25 @@
     </style>
   </head>
   <body>
+    <!-- Instant Startup Splash Screen (1:1 aspect-safe logo frame) -->
+    <div id="app-boot-splash">
+      <div class="splash-logo-frame">
+        <img
+          id="splash-logo-img"
+          src="/pwa-logo.png"
+          alt="Vision Earth — towards a green 'morrow"
+        />
+      </div>
+      <div class="splash-loader">
+        <div class="splash-loader-bar"></div>
+      </div>
+    </div>
+
     <div id="root"></div>
 
     <!-- PWA Install Banner -->
     <div id="pwa-install-banner" class="pwa-install-banner">
-      <img src="/vision-earth-logo.png" alt="Vision Earth HRMS" />
+      <img id="banner-logo-img" src="/pwa-logo.png" alt="Vision Earth HRMS" />
       <div class="pwa-text">
         <div class="pwa-title">Install VE HRMS</div>
         <div class="pwa-sub">Add to home screen for quick access</div>
@@ -166,6 +248,68 @@
     <script type="module" src="/src/main.jsx"></script>
 
     <script>
+      // Normalize /pwa-logo.png into a crisp, un-squished 512x512 1:1 square icon
+      // so browser tabs, Apple Touch Icons, and splash screen match identically.
+      (function generateSquarePwaIcon() {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = function () {
+          try {
+            const size = 512;
+            const padding = 44;
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return;
+
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, size, size);
+
+            const maxDim = size - padding * 2;
+            const scale = Math.min(maxDim / img.naturalWidth, maxDim / img.naturalHeight);
+            const drawW = img.naturalWidth * scale;
+            const drawH = img.naturalHeight * scale;
+            const offsetX = (size - drawW) / 2;
+            const offsetY = (size - drawH) / 2;
+
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+
+            const squareDataUrl = canvas.toDataURL('image/png');
+            [
+              'dynamic-favicon',
+              'apple-icon-default',
+              'apple-icon-152',
+              'apple-icon-180',
+              'apple-icon-167',
+              'icon-192',
+              'icon-512',
+            ].forEach((id) => {
+              const el = document.getElementById(id);
+              if (el) el.setAttribute('href', squareDataUrl);
+            });
+
+            const bannerImg = document.getElementById('banner-logo-img');
+            if (bannerImg) bannerImg.src = squareDataUrl;
+          } catch (_) {
+            // Fallback to static /pwa-logo.png
+          }
+        };
+        img.src = '/pwa-logo.png';
+      })();
+
+      // Auto-dismiss startup splash once page & app finish loading
+      window.addEventListener('load', () => {
+        const splash = document.getElementById('app-boot-splash');
+        if (!splash) return;
+        setTimeout(() => {
+          splash.classList.add('splash-hidden');
+          setTimeout(() => splash.remove(), 400);
+        }, 700);
+      });
+
       let deferredPrompt = null;
       const banner = document.getElementById('pwa-install-banner');
       const installBtn = document.getElementById('pwa-install-btn');
@@ -204,7 +348,7 @@
 
       window.addEventListener('appinstalled', () => {
         banner.classList.remove('show');
-        console.log('🎉 Vision Earth HRMS installed successfully!');
+        console.log('🎉 Vision Earth Care HRMS installed successfully!');
       });
     </script>
   </body>

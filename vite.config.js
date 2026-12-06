@@ -10,6 +10,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
       includeAssets: [
+        'pwa-logo.png',
         'vision-earth-logo.png',
         'icon-base.png',
         'favicon.ico',
@@ -18,8 +19,8 @@ export default defineConfig({
         name: 'Vision Earth HRMS',
         short_name: 'VEC HRMS',
         description: 'Smart Attendance for a Better Tomorrow',
-        theme_color: '#10B981',
-        background_color: '#F8FAFC',
+        theme_color: '#16A34A',
+        background_color: '#FFFFFF',
         display: 'standalone',
         orientation: 'portrait',
         scope: '/',
@@ -27,19 +28,19 @@ export default defineConfig({
         categories: ['business', 'productivity'],
         icons: [
           {
-            src: '/vision-earth-logo.png',
+            src: '/pwa-logo.png',
             sizes: '192x192',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: '/vision-earth-logo.png',
+            src: '/pwa-logo.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: '/vision-earth-logo.png',
+            src: '/pwa-logo.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',
@@ -50,14 +51,13 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
         runtimeCaching: [
           {
-            // ✅ FIXED: Correct Supabase URL
             urlPattern: /^https:\/\/oablorvlulbsdftexdmg\.supabase\.co\/.*/i,
             handler: 'NetworkFirst',
             options: {
               cacheName: 'supabase-cache',
               expiration: {
                 maxEntries: 50,
-                maxAgeSeconds: 60 * 60 * 24, // 24 hours
+                maxAgeSeconds: 60 * 60 * 24,
               },
             },
           },
