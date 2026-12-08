@@ -5,6 +5,7 @@
 // ✅ Logo-Harmonized Botanical Ivory & Forest-Emerald Hero Header (matches VEC lime/olive/forest logo)
 // ✅ Harmonized Dark Slate/Navy theme (#0F172A / #1E293B)
 // ✅ 100% of existing business logic, Supabase queries, and handlers preserved untouched
+// ✅ Automatic LocationPermissionGuard wrapping Check-In/Check-Out card + 1-tap Android Chrome Settings shortcut
 // ✅ LIVE fetch — no pre-fetch, no cache
 // ✅ Shows GPS accuracy in the modal + Check-In blocked until valid English address
 // ✅ Site Controls & Session Button (Shield/Controls SVG + blocked status dot)
@@ -25,6 +26,7 @@ import { getTodayIST } from '../../utils/timeUtils';
 import BottomNavigation from '../../components/BottomNavigation';
 import AttendanceFormModal from '../../components/AttendanceFormModal';
 import ForgotCheckoutBanner from '../../components/ForgotCheckoutBanner';
+import LocationPermissionGuard from '../../components/LocationPermissionGuard';
 import useCheckInOut from '../../hooks/useCheckInOut';
 import { getTopQuote, getBottomQuote } from '../../utils/quotes';
 import { THEME, isDark } from '../../utils/designTokens';
@@ -338,6 +340,8 @@ export const Dashboard = () => {
   const { user, logout } = useAuth();
   const dark = isDark(theme);
 
+  const isAndroidDevice = /Android/i.test(navigator.userAgent || '');
+
   const {
     todayRecord,
     pendingRecord,
@@ -412,6 +416,11 @@ export const Dashboard = () => {
     if (submitting) return;
     setShowCheckInModal(false);
     resetLocationState();
+  };
+
+  const openAndroidChromeSettings = () => {
+    window.location.href =
+      'intent:#Intent;action=android.settings.APPLICATION_DETAILS_SETTINGS;data=package:com.android.chrome;end';
   };
 
   // ============================================
@@ -1192,7 +1201,7 @@ export const Dashboard = () => {
             overflow: 'hidden',
           }}
         >
-          {/* Top Lime-to-Forest Signature Accent Bar (matches VEC logo colors) */}
+          {/* Top Lime-to-Forest Signature Accent Bar */}
           <div
             style={{
               position: 'absolute',
@@ -1234,7 +1243,6 @@ export const Dashboard = () => {
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              {/* Seamless Logo Badge that blends naturally with VEC emblem */}
               <div
                 style={{
                   width: '48px',
@@ -1536,8 +1544,12 @@ export const Dashboard = () => {
             <button
               type="button"
               onClick={() => {
-                setShowGuidePanel(true);
-                openSessionControlsModal();
+                if (isAndroidDevice) {
+                  openAndroidChromeSettings();
+                } else {
+                  setShowGuidePanel(true);
+                  openSessionControlsModal();
+                }
               }}
               style={{
                 padding: '7px 14px',
@@ -1552,7 +1564,7 @@ export const Dashboard = () => {
                 whiteSpace: 'nowrap',
               }}
             >
-              How to Enable
+              {isAndroidDevice ? 'Open Chrome Settings' : 'How to Enable'}
             </button>
           </div>
         </div>
@@ -1570,193 +1582,284 @@ export const Dashboard = () => {
 
       {/* ============================================
           ELEVATED ATTENDANCE STATUS & ACTION CARD
+          (Wrapped with LocationPermissionGuard when active shift needs GPS)
          ============================================ */}
       <div style={{ padding: '0 16px 18px' }}>
-        <div
-          style={{
-            padding: '18px',
-            background: cardBg,
-            borderRadius: '22px',
-            border: `1px solid ${border}`,
-            boxShadow: cardShadow,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '12px',
-            position: 'relative',
-            overflow: 'hidden',
-          }}
-        >
-          <div
-            style={{
-              position: 'absolute',
-              left: 0,
-              top: '14px',
-              bottom: '14px',
-              width: '4px',
-              borderRadius: '0 4px 4px 0',
-              background: statusColor,
+        {!isOnLeave && !isCheckedOut ? (
+          <LocationPermissionGuard
+            onLocationReady={() => {
+              refreshPermissionStates();
             }}
-          />
-
-          <div style={{ flex: 1, minWidth: 0, paddingLeft: '6px' }}>
+          >
             <div
               style={{
-                display: 'inline-flex',
+                padding: '18px',
+                background: cardBg,
+                borderRadius: '22px',
+                border: `1px solid ${border}`,
+                boxShadow: cardShadow,
+                display: 'flex',
                 alignItems: 'center',
-                gap: '6px',
-                padding: '4px 10px',
-                borderRadius: '999px',
-                background: statusBadgeBg,
-                marginBottom: '6px',
+                justifyContent: 'space-between',
+                gap: '12px',
+                position: 'relative',
+                overflow: 'hidden',
               }}
             >
-              <span
+              <div
                 style={{
-                  width: '7px',
-                  height: '7px',
-                  borderRadius: '50%',
+                  position: 'absolute',
+                  left: 0,
+                  top: '14px',
+                  bottom: '14px',
+                  width: '4px',
+                  borderRadius: '0 4px 4px 0',
                   background: statusColor,
-                  boxShadow: `0 0 0 3px ${statusColor}25`,
                 }}
               />
-              <span
+
+              <div style={{ flex: 1, minWidth: 0, paddingLeft: '6px' }}>
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '4px 10px',
+                    borderRadius: '999px',
+                    background: statusBadgeBg,
+                    marginBottom: '6px',
+                  }}
+                >
+                  <span
+                    style={{
+                      width: '7px',
+                      height: '7px',
+                      borderRadius: '50%',
+                      background: statusColor,
+                      boxShadow: `0 0 0 3px ${statusColor}25`,
+                    }}
+                  />
+                  <span
+                    style={{
+                      fontSize: '10px',
+                      fontWeight: 800,
+                      color: statusColor,
+                      letterSpacing: '0.6px',
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    {isCheckedIn
+                      ? 'On Duty'
+                      : hasPendingCheckout
+                      ? 'Action Needed'
+                      : 'Off Duty'}
+                  </span>
+                </div>
+
+                <div
+                  style={{
+                    fontSize: '19px',
+                    fontWeight: 800,
+                    color: textPrimary,
+                    lineHeight: 1.15,
+                    letterSpacing: '-0.3px',
+                  }}
+                >
+                  {statusText}
+                </div>
+
+                <div
+                  style={{
+                    fontSize: '12px',
+                    color: textMuted,
+                    marginTop: '3px',
+                    fontWeight: 600,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {statusSubtext}
+                </div>
+              </div>
+
+              {!hasPendingCheckout && !isCheckedIn && (
+                <button
+                  onClick={openCheckInModal}
+                  style={{
+                    padding: '13px 20px',
+                    borderRadius: '15px',
+                    border: 'none',
+                    background:
+                      'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
+                    color: '#FFFFFF',
+                    fontWeight: 800,
+                    fontSize: '13.5px',
+                    cursor: 'pointer',
+                    boxShadow: '0 8px 18px rgba(22, 163, 74, 0.32)',
+                    whiteSpace: 'nowrap',
+                    fontFamily: THEME.font,
+                    letterSpacing: '0.2px',
+                    flexShrink: 0,
+                  }}
+                >
+                  Check In →
+                </button>
+              )}
+
+              {isCheckedIn && (
+                <button
+                  onClick={() => todayRecord && openAttendanceForm(todayRecord, 'normal')}
+                  style={{
+                    padding: '13px 20px',
+                    borderRadius: '15px',
+                    border: 'none',
+                    background:
+                      'linear-gradient(135deg, #EF4444 0%, #DC2626 100%)',
+                    color: '#FFFFFF',
+                    fontWeight: 800,
+                    fontSize: '13.5px',
+                    cursor: 'pointer',
+                    boxShadow: '0 8px 18px rgba(239, 68, 68, 0.32)',
+                    whiteSpace: 'nowrap',
+                    fontFamily: THEME.font,
+                    letterSpacing: '0.2px',
+                    flexShrink: 0,
+                  }}
+                >
+                  Check Out
+                </button>
+              )}
+            </div>
+          </LocationPermissionGuard>
+        ) : (
+          <div
+            style={{
+              padding: '18px',
+              background: cardBg,
+              borderRadius: '22px',
+              border: `1px solid ${border}`,
+              boxShadow: cardShadow,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+              position: 'relative',
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: '14px',
+                bottom: '14px',
+                width: '4px',
+                borderRadius: '0 4px 4px 0',
+                background: statusColor,
+              }}
+            />
+
+            <div style={{ flex: 1, minWidth: 0, paddingLeft: '6px' }}>
+              <div
                 style={{
-                  fontSize: '10px',
-                  fontWeight: 800,
-                  color: statusColor,
-                  letterSpacing: '0.6px',
-                  textTransform: 'uppercase',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  background: statusBadgeBg,
+                  marginBottom: '6px',
                 }}
               >
-                {isOnLeave
-                  ? 'Leave Active'
-                  : isCheckedIn
-                  ? 'On Duty'
-                  : hasPendingCheckout
-                  ? 'Action Needed'
-                  : isCheckedOut
-                  ? 'Completed'
-                  : 'Off Duty'}
-              </span>
-            </div>
+                <span
+                  style={{
+                    width: '7px',
+                    height: '7px',
+                    borderRadius: '50%',
+                    background: statusColor,
+                    boxShadow: `0 0 0 3px ${statusColor}25`,
+                  }}
+                />
+                <span
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 800,
+                    color: statusColor,
+                    letterSpacing: '0.6px',
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  {isOnLeave ? 'Leave Active' : 'Completed'}
+                </span>
+              </div>
 
-            <div
-              style={{
-                fontSize: '19px',
-                fontWeight: 800,
-                color: textPrimary,
-                lineHeight: 1.15,
-                letterSpacing: '-0.3px',
-              }}
-            >
-              {statusText}
-            </div>
-
-            <div
-              style={{
-                fontSize: '12px',
-                color: textMuted,
-                marginTop: '3px',
-                fontWeight: 600,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {statusSubtext}
-            </div>
-          </div>
-
-          {!isOnLeave &&
-            !hasPendingCheckout &&
-            !isCheckedIn &&
-            !isCheckedOut && (
-              <button
-                onClick={openCheckInModal}
+              <div
                 style={{
-                  padding: '13px 20px',
-                  borderRadius: '15px',
-                  border: 'none',
-                  background:
-                    'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
-                  color: '#FFFFFF',
+                  fontSize: '19px',
                   fontWeight: 800,
-                  fontSize: '13.5px',
+                  color: textPrimary,
+                  lineHeight: 1.15,
+                  letterSpacing: '-0.3px',
+                }}
+              >
+                {statusText}
+              </div>
+
+              <div
+                style={{
+                  fontSize: '12px',
+                  color: textMuted,
+                  marginTop: '3px',
+                  fontWeight: 600,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {statusSubtext}
+              </div>
+            </div>
+
+            {isOnLeave && (
+              <button
+                onClick={() => navigate('/leave')}
+                style={{
+                  padding: '11px 16px',
+                  borderRadius: '14px',
+                  border: '1px solid rgba(59, 130, 246, 0.3)',
+                  background: 'rgba(59, 130, 246, 0.1)',
+                  color: '#3B82F6',
+                  fontWeight: 800,
+                  fontSize: '12px',
                   cursor: 'pointer',
-                  boxShadow: '0 8px 18px rgba(22, 163, 74, 0.32)',
                   whiteSpace: 'nowrap',
                   fontFamily: THEME.font,
-                  letterSpacing: '0.2px',
                   flexShrink: 0,
                 }}
               >
-                Check In →
+                View Leave →
               </button>
             )}
 
-          {!isOnLeave && isCheckedIn && (
-            <button
-              onClick={() => todayRecord && openAttendanceForm(todayRecord, 'normal')}
-              style={{
-                padding: '13px 20px',
-                borderRadius: '15px',
-                border: 'none',
-                background:
-                  'linear-gradient(135deg, #EF4444 0%, #DC2626 100%)',
-                color: '#FFFFFF',
-                fontWeight: 800,
-                fontSize: '13.5px',
-                cursor: 'pointer',
-                boxShadow: '0 8px 18px rgba(239, 68, 68, 0.32)',
-                whiteSpace: 'nowrap',
-                fontFamily: THEME.font,
-                letterSpacing: '0.2px',
-                flexShrink: 0,
-              }}
-            >
-              Check Out
-            </button>
-          )}
-
-          {isOnLeave && (
-            <button
-              onClick={() => navigate('/leave')}
-              style={{
-                padding: '11px 16px',
-                borderRadius: '14px',
-                border: '1px solid rgba(59, 130, 246, 0.3)',
-                background: 'rgba(59, 130, 246, 0.1)',
-                color: '#3B82F6',
-                fontWeight: 800,
-                fontSize: '12px',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                fontFamily: THEME.font,
-                flexShrink: 0,
-              }}
-            >
-              View Leave →
-            </button>
-          )}
-
-          {!isOnLeave && isCheckedOut && (
-            <div
-              style={{
-                padding: '10px 14px',
-                borderRadius: '14px',
-                background: 'rgba(139, 92, 246, 0.12)',
-                color: '#8B5CF6',
-                fontWeight: 800,
-                fontSize: '12px',
-                whiteSpace: 'nowrap',
-                flexShrink: 0,
-              }}
-            >
-              ✓ Done
-            </div>
-          )}
-        </div>
+            {!isOnLeave && isCheckedOut && (
+              <div
+                style={{
+                  padding: '10px 14px',
+                  borderRadius: '14px',
+                  background: 'rgba(139, 92, 246, 0.12)',
+                  color: '#8B5CF6',
+                  fontWeight: 800,
+                  fontSize: '12px',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                }}
+              >
+                ✓ Done
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* ON-LEAVE INFO BANNER */}
@@ -2401,6 +2504,32 @@ export const Dashboard = () => {
                   : '📍 Allow Location Permission'}
               </button>
 
+              {/* Direct 1-tap Chrome App Info launcher on Android when blocked */}
+              {anyPermissionDenied && isAndroidDevice && (
+                <button
+                  type="button"
+                  onClick={openAndroidChromeSettings}
+                  style={{
+                    marginTop: '8px',
+                    width: '100%',
+                    padding: '11px 14px',
+                    borderRadius: '10px',
+                    border: 'none',
+                    background: 'linear-gradient(135deg, #0EA5E9, #0284C7)',
+                    color: '#FFFFFF',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    fontFamily: THEME.font,
+                  }}
+                >
+                  ⚙️{' '}
+                  {guideLang === 'hi'
+                    ? 'Chrome App Settings खोलें (Permissions → Location)'
+                    : 'Open Chrome App Settings (Permissions → Location)'}
+                </button>
+              )}
+
               {(anyPermissionDenied || showGuidePanel) && (
                 <div
                   style={{
@@ -2785,9 +2914,13 @@ export const Dashboard = () => {
                     <button
                       type="button"
                       onClick={() => {
-                        setShowCheckInModal(false);
-                        setShowGuidePanel(true);
-                        openSessionControlsModal();
+                        if (isAndroidDevice) {
+                          openAndroidChromeSettings();
+                        } else {
+                          setShowCheckInModal(false);
+                          setShowGuidePanel(true);
+                          openSessionControlsModal();
+                        }
                       }}
                       style={{
                         marginTop: '10px',
@@ -2802,7 +2935,9 @@ export const Dashboard = () => {
                         fontFamily: THEME.font,
                       }}
                     >
-                      How to Enable Location
+                      {isAndroidDevice
+                        ? 'Open Chrome Settings'
+                        : 'How to Enable Location'}
                     </button>
                   )}
                 </div>
