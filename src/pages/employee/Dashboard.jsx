@@ -5,7 +5,7 @@
 // ✅ Logo-Harmonized Botanical Ivory & Forest-Emerald Hero Header (matches VEC lime/olive/forest logo)
 // ✅ Harmonized Dark Slate/Navy theme (#0F172A / #1E293B)
 // ✅ 100% of existing business logic, Supabase queries, and handlers preserved untouched
-// ✅ Automatic LocationPermissionGuard wrapping Check-In/Check-Out card + 1-tap Android Chrome Settings shortcut
+// ✅ Automatic LocationPermissionGuard wrapping Check-In/Check-Out card (escapes in-app browsers & auto-unlocks)
 // ✅ LIVE fetch — no pre-fetch, no cache
 // ✅ Shows GPS accuracy in the modal + Check-In blocked until valid English address
 // ✅ Site Controls & Session Button (Shield/Controls SVG + blocked status dot)
@@ -340,8 +340,6 @@ export const Dashboard = () => {
   const { user, logout } = useAuth();
   const dark = isDark(theme);
 
-  const isAndroidDevice = /Android/i.test(navigator.userAgent || '');
-
   const {
     todayRecord,
     pendingRecord,
@@ -416,11 +414,6 @@ export const Dashboard = () => {
     if (submitting) return;
     setShowCheckInModal(false);
     resetLocationState();
-  };
-
-  const openAndroidChromeSettings = () => {
-    window.location.href =
-      'intent:#Intent;action=android.settings.APPLICATION_DETAILS_SETTINGS;data=package:com.android.chrome;end';
   };
 
   // ============================================
@@ -1544,12 +1537,8 @@ export const Dashboard = () => {
             <button
               type="button"
               onClick={() => {
-                if (isAndroidDevice) {
-                  openAndroidChromeSettings();
-                } else {
-                  setShowGuidePanel(true);
-                  openSessionControlsModal();
-                }
+                setShowGuidePanel(true);
+                openSessionControlsModal();
               }}
               style={{
                 padding: '7px 14px',
@@ -1564,7 +1553,7 @@ export const Dashboard = () => {
                 whiteSpace: 'nowrap',
               }}
             >
-              {isAndroidDevice ? 'Open Chrome Settings' : 'How to Enable'}
+              How to Enable
             </button>
           </div>
         </div>
@@ -2504,32 +2493,6 @@ export const Dashboard = () => {
                   : '📍 Allow Location Permission'}
               </button>
 
-              {/* Direct 1-tap Chrome App Info launcher on Android when blocked */}
-              {anyPermissionDenied && isAndroidDevice && (
-                <button
-                  type="button"
-                  onClick={openAndroidChromeSettings}
-                  style={{
-                    marginTop: '8px',
-                    width: '100%',
-                    padding: '11px 14px',
-                    borderRadius: '10px',
-                    border: 'none',
-                    background: 'linear-gradient(135deg, #0EA5E9, #0284C7)',
-                    color: '#FFFFFF',
-                    fontSize: '12px',
-                    fontWeight: 800,
-                    cursor: 'pointer',
-                    fontFamily: THEME.font,
-                  }}
-                >
-                  ⚙️{' '}
-                  {guideLang === 'hi'
-                    ? 'Chrome App Settings खोलें (Permissions → Location)'
-                    : 'Open Chrome App Settings (Permissions → Location)'}
-                </button>
-              )}
-
               {(anyPermissionDenied || showGuidePanel) && (
                 <div
                   style={{
@@ -2914,13 +2877,9 @@ export const Dashboard = () => {
                     <button
                       type="button"
                       onClick={() => {
-                        if (isAndroidDevice) {
-                          openAndroidChromeSettings();
-                        } else {
-                          setShowCheckInModal(false);
-                          setShowGuidePanel(true);
-                          openSessionControlsModal();
-                        }
+                        setShowCheckInModal(false);
+                        setShowGuidePanel(true);
+                        openSessionControlsModal();
                       }}
                       style={{
                         marginTop: '10px',
@@ -2935,9 +2894,7 @@ export const Dashboard = () => {
                         fontFamily: THEME.font,
                       }}
                     >
-                      {isAndroidDevice
-                        ? 'Open Chrome Settings'
-                        : 'How to Enable Location'}
+                      How to Enable Location
                     </button>
                   )}
                 </div>
