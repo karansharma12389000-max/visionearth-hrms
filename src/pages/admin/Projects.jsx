@@ -4,9 +4,9 @@
 //
 // ✅ VEC Logo-Harmonized Botanical Ivory & Forest-Emerald Hero Header + Dark Slate/Navy theme
 // ✅ 100% of existing DB-first CRUD, stale-fetch protection, live duplicate/similar detection & RLS checks preserved untouched
-// ✅ Zero dead code (removed unused useNavigate, added toggleDark & Escape modal close)
-// ✅ Alphabetical A-Z / Z-A sort toggle + One-tap Copy Code (`📋`) + One-tap CSV Export (`📥 Export CSV`)
-// ✅ Search clear button (`✕`) + Bulk Multi-Line Project Import (`+ Bulk Add`) for pasting multiple project codes at once
+// ✅ All-Role User Assignment per Project (Employees, Admins & all roles) + "Select All Users" toggle
+// ✅ Resilient user fetch (select('*') + users/employees fallback + role badge display)
+// ✅ Zero dead code (Escape modal close, toggleDark, CSV Export, Bulk Add, Copy Code)
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import toast from 'react-hot-toast';
@@ -22,6 +22,7 @@ export const AdminProjects = () => {
 
   // Data
   const [projects, setProjects] = useState([]);
+  const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -30,6 +31,11 @@ export const AdminProjects = () => {
 
   // Add form & Bulk add modal
   const [newName, setNewName] = useState('');
+  const [addAllEmployees, setAddAllEmployees] = useState(true);
+  const [addSelectedIds, setAddSelectedIds] = useState([]);
+  const [addEmpSearch, setAddEmpSearch] = useState('');
+  const [showAddAssignBox, setShowAddAssignBox] = useState(false);
+
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [bulkText, setBulkText] = useState('');
 
@@ -40,6 +46,9 @@ export const AdminProjects = () => {
   // Edit modal
   const [editing, setEditing] = useState(null);
   const [editName, setEditName] = useState('');
+  const [editAllEmployees, setEditAllEmployees] = useState(true);
+  const [editSelectedIds, setEditSelectedIds] = useState([]);
+  const [editEmpSearch, setEditEmpSearch] = useState('');
 
   // Delete modal
   const [deleting, setDeleting] = useState(null);
@@ -57,7 +66,7 @@ export const AdminProjects = () => {
     : '0 4px 20px rgba(15, 23, 42, 0.04)';
 
   // ============================================
-  // FETCH — stale-safe
+  // FETCH PROJECTS & ALL USERS (ALL ROLES) — stale-safe
   // ============================================
   const fetchProjects = async () => {
     latestFetchIdRef.current += 1;
@@ -65,7 +74,7 @@ export const AdminProjects = () => {
 
     const { data, error } = await supabase
       .from('projects')
-      .select('name')
+      .select('name, assigned_employee_ids')
       .order('name', { ascending: true });
 
     if (myId !== latestFetchIdRef.current) return false;
@@ -80,10 +89,61 @@ export const AdminProjects = () => {
     return true;
   };
 
+  const fetchEmployees = async () => {
+    let rows = [];
+
+    // 1. Fetch all users across all roles from `users` table
+    const usersRes = await supabase
+      .from('users')
+      .select('*')
+      .order('name', { ascending: true });
+
+    if (!usersRes.error && Array.isArray(usersRes.data) && usersRes.data.length > 0) {
+      rows = usersRes.data;
+    } else {
+      // 2. Fallback to `employees` table if `users` is empty or named differently
+      const empRes = await supabase
+        .from('employees')
+        .select('*')
+        .order('name', { ascending: true });
+
+      if (!empRes.error && Array.isArray(empRes.data)) {
+        rows = empRes.data;
+      } else if (usersRes.error) {
+        console.error('Failed to load users:', usersRes.error);
+        toast.error(usersRes.error.message || 'Failed to load users');
+        return;
+      }
+    }
+
+    // Include ALL roles (Employee, Admin, Manager, etc.)
+    const finalList = rows
+      .filter((u) => u && u.id != null)
+      .map((u) => {
+        const rawRole = String(u.role || 'Employee').trim();
+        const formattedRole =
+          rawRole.charAt(0).toUpperCase() + rawRole.slice(1).toLowerCase();
+        return {
+          ...u,
+          id: u.id,
+          name: u.name || u.full_name || u.email || 'Unnamed User',
+          employee_id: u.employee_id || u.emp_id || u.employee_code || '',
+          department: u.department || u.designation || '',
+          roleLabel: formattedRole,
+          isAdmin: ['admin', 'superadmin', 'super_admin'].includes(
+            rawRole.toLowerCase()
+          ),
+        };
+      });
+
+    setEmployees(finalList);
+    setAddSelectedIds(finalList.map((e) => e.id));
+  };
+
   useEffect(() => {
     (async () => {
       setLoading(true);
-      await fetchProjects();
+      await Promise.all([fetchProjects(), fetchEmployees()]);
       setLoading(false);
     })();
   }, []);
@@ -112,6 +172,25 @@ export const AdminProjects = () => {
       a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
     );
 
+  const normalizeAssignedPayload = (isAll, selectedIds) => {
+    if (isAll) return null;
+    return Array.from(new Set(selectedIds));
+  };
+
+  const getAssignmentSummary = (project) => {
+    const ids = project?.assigned_employee_ids;
+    if (!Array.isArray(ids)) {
+      return { isAll: true, label: 'All Users' };
+    }
+    if (ids.length === 0) {
+      return { isAll: false, label: '0 Users' };
+    }
+    return {
+      isAll: false,
+      label: `${ids.length} User${ids.length === 1 ? '' : 's'}`,
+    };
+  };
+
   const handleCopyCode = (code) => {
     if (!code) return;
     navigator.clipboard?.writeText(code);
@@ -123,13 +202,25 @@ export const AdminProjects = () => {
       toast.error('No project codes to export');
       return;
     }
-    const rows = filtered.map((p, idx) => ({
-      sr_no: idx + 1,
-      project_code: p.name,
-    }));
+    const empMap = new Map(employees.map((e) => [e.id, e.name]));
+    const rows = filtered.map((p, idx) => {
+      const assignedLabel = !Array.isArray(p.assigned_employee_ids)
+        ? 'All Users'
+        : p.assigned_employee_ids.length === 0
+        ? 'None'
+        : p.assigned_employee_ids
+            .map((id) => empMap.get(id) || id)
+            .join(', ');
+      return {
+        sr_no: idx + 1,
+        project_code: p.name,
+        assigned_users: assignedLabel,
+      };
+    });
     const columns = [
       { key: 'sr_no', label: 'SR No.' },
       { key: 'project_code', label: 'Project Code' },
+      { key: 'assigned_users', label: 'Assigned Users' },
     ];
     const csv = buildCSV(rows, columns);
     downloadCSV(`VEC_Project_Codes_${timestamp()}.csv`, csv);
@@ -165,14 +256,23 @@ export const AdminProjects = () => {
       toast.error(`"${exactMatch.name}" already exists`);
       return;
     }
+    if (!addAllEmployees && addSelectedIds.length === 0) {
+      toast.error('Select at least one user or choose "Select All Users"');
+      return;
+    }
     if (busy) return;
+
+    const assignedPayload = normalizeAssignedPayload(
+      addAllEmployees,
+      addSelectedIds
+    );
 
     setBusy(true);
     try {
       const { data: inserted, error } = await supabase
         .from('projects')
-        .insert({ name })
-        .select();
+        .insert({ name, assigned_employee_ids: assignedPayload })
+        .select('name, assigned_employee_ids');
 
       if (error) {
         if (error.code === '23505') {
@@ -190,9 +290,15 @@ export const AdminProjects = () => {
         return;
       }
 
-      setProjects((prev) => sortNames([...prev, { name }]));
+      setProjects((prev) =>
+        sortNames([...prev, { name, assigned_employee_ids: assignedPayload }])
+      );
       setNewName('');
       setSearch('');
+      setAddAllEmployees(true);
+      setAddSelectedIds(employees.map((e) => e.id));
+      setAddEmpSearch('');
+      setShowAddAssignBox(false);
       toast.success(`Added: ${name}`);
 
       fetchProjects();
@@ -217,7 +323,7 @@ export const AdminProjects = () => {
         const lower = code.toLowerCase();
         if (!existingSet.has(lower) && !seenInBatch.has(lower)) {
           seenInBatch.add(lower);
-          toInsert.push({ name: code });
+          toInsert.push({ name: code, assigned_employee_ids: null });
         }
       });
 
@@ -232,7 +338,7 @@ export const AdminProjects = () => {
       const { data: inserted, error } = await supabase
         .from('projects')
         .insert(toInsert)
-        .select();
+        .select('name, assigned_employee_ids');
 
       if (error) {
         toast.error(error.message || 'Bulk add failed');
@@ -258,11 +364,20 @@ export const AdminProjects = () => {
   };
 
   // ============================================
-  // EDIT
+  // EDIT & USER ASSIGNMENT MODAL
   // ============================================
   const openEdit = (project) => {
     setEditing({ original: project.name });
     setEditName(project.name);
+    setEditEmpSearch('');
+
+    if (!Array.isArray(project.assigned_employee_ids)) {
+      setEditAllEmployees(true);
+      setEditSelectedIds(employees.map((e) => e.id));
+    } else {
+      setEditAllEmployees(false);
+      setEditSelectedIds(project.assigned_employee_ids);
+    }
   };
 
   const handleSaveEdit = async () => {
@@ -274,9 +389,8 @@ export const AdminProjects = () => {
       toast.error('Name cannot be empty');
       return;
     }
-    if (next === original) {
-      setEditing(null);
-      setEditName('');
+    if (!editAllEmployees && editSelectedIds.length === 0) {
+      toast.error('Select at least one user or choose "Select All Users"');
       return;
     }
 
@@ -288,14 +402,19 @@ export const AdminProjects = () => {
       return;
     }
 
+    const assignedPayload = normalizeAssignedPayload(
+      editAllEmployees,
+      editSelectedIds
+    );
+
     if (busy) return;
     setBusy(true);
     try {
       const { data: updated, error } = await supabase
         .from('projects')
-        .update({ name: next })
+        .update({ name: next, assigned_employee_ids: assignedPayload })
         .eq('name', original)
-        .select();
+        .select('name, assigned_employee_ids');
 
       if (error) {
         if (error.code === '23505') {
@@ -315,7 +434,11 @@ export const AdminProjects = () => {
 
       setProjects((prev) =>
         sortNames(
-          prev.map((p) => (p.name === original ? { name: next } : p))
+          prev.map((p) =>
+            p.name === original
+              ? { name: next, assigned_employee_ids: assignedPayload }
+              : p
+          )
         )
       );
       setEditing(null);
@@ -389,6 +512,262 @@ export const AdminProjects = () => {
       return sortAsc ? cmp : -cmp;
     });
   }, [projects, search, sortAsc]);
+
+  // ============================================
+  // REUSABLE ALL-ROLE USER SELECTOR PANEL (Add & Edit)
+  // ============================================
+  const renderEmployeeSelector = ({
+    isAll,
+    setIsAll,
+    selectedIds,
+    setSelectedIds,
+    empSearch,
+    setEmpSearch,
+  }) => {
+    const q = empSearch.trim().toLowerCase();
+    const visibleEmployees = q
+      ? employees.filter(
+          (e) =>
+            (e.name || '').toLowerCase().includes(q) ||
+            String(e.employee_id || '').toLowerCase().includes(q) ||
+            (e.department || '').toLowerCase().includes(q) ||
+            (e.roleLabel || '').toLowerCase().includes(q)
+        )
+      : employees;
+
+    const allChecked =
+      isAll || (employees.length > 0 && selectedIds.length === employees.length);
+
+    const handleToggleSelectAll = () => {
+      if (allChecked) {
+        setIsAll(false);
+        setSelectedIds([]);
+      } else {
+        setIsAll(true);
+        setSelectedIds(employees.map((e) => e.id));
+      }
+    };
+
+    const handleToggleOne = (empId) => {
+      const baseIds = isAll ? employees.map((e) => e.id) : selectedIds;
+      const exists = baseIds.includes(empId);
+      const next = exists
+        ? baseIds.filter((id) => id !== empId)
+        : [...baseIds, empId];
+
+      if (employees.length > 0 && next.length === employees.length) {
+        setIsAll(true);
+        setSelectedIds(next);
+      } else {
+        setIsAll(false);
+        setSelectedIds(next);
+      }
+    };
+
+    return (
+      <div
+        style={{
+          marginTop: '10px',
+          padding: '12px',
+          borderRadius: THEME.radiusMd,
+          background: surfaceBg,
+          border: `1px solid ${border}`,
+        }}
+      >
+        {/* Select All Users Master Toggle */}
+        <label
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '8px 10px',
+            borderRadius: '10px',
+            background: allChecked
+              ? 'rgba(22, 163, 74, 0.14)'
+              : dark
+              ? '#1E293B'
+              : '#FFFFFF',
+            border: `1.5px solid ${allChecked ? '#16A34A' : border}`,
+            cursor: 'pointer',
+            marginBottom: '8px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <input
+              type="checkbox"
+              checked={allChecked}
+              onChange={handleToggleSelectAll}
+              style={{
+                width: '16px',
+                height: '16px',
+                accentColor: '#16A34A',
+                cursor: 'pointer',
+              }}
+            />
+            <span
+              style={{
+                fontSize: '12px',
+                fontWeight: 800,
+                color: allChecked ? '#16A34A' : textPrimary,
+              }}
+            >
+              Select All Users (All Roles)
+            </span>
+          </div>
+          <span
+            style={{
+              fontSize: '10px',
+              fontWeight: 800,
+              color: textMuted,
+            }}
+          >
+            {allChecked
+              ? `All (${employees.length})`
+              : `${selectedIds.length} / ${employees.length}`}
+          </span>
+        </label>
+
+        {/* Search User Filter */}
+        <input
+          type="text"
+          value={empSearch}
+          onChange={(e) => setEmpSearch(e.target.value)}
+          placeholder="🔍 Filter by name, ID, role or department..."
+          style={{
+            width: '100%',
+            padding: '8px 10px',
+            borderRadius: '9px',
+            border: `1px solid ${border}`,
+            background: cardBg,
+            color: textPrimary,
+            fontSize: '11.5px',
+            fontWeight: 600,
+            outline: 'none',
+            fontFamily: THEME.font,
+            boxSizing: 'border-box',
+            marginBottom: '8px',
+          }}
+        />
+
+        {/* Scrollable User Checkboxes */}
+        <div
+          style={{
+            maxHeight: '175px',
+            overflowY: 'auto',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '5px',
+          }}
+        >
+          {visibleEmployees.length === 0 ? (
+            <div
+              style={{
+                fontSize: '11px',
+                color: textMuted,
+                textAlign: 'center',
+                padding: '12px 0',
+                fontStyle: 'italic',
+              }}
+            >
+              No users found
+            </div>
+          ) : (
+            visibleEmployees.map((emp) => {
+              const checked = isAll || selectedIds.includes(emp.id);
+              return (
+                <label
+                  key={emp.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '9px',
+                    padding: '7px 9px',
+                    borderRadius: '9px',
+                    background: checked
+                      ? dark
+                        ? 'rgba(22, 163, 74, 0.1)'
+                        : '#F0FDF4'
+                      : cardBg,
+                    border: `1px solid ${
+                      checked ? 'rgba(22, 163, 74, 0.35)' : border
+                    }`,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => handleToggleOne(emp.id)}
+                    style={{
+                      width: '15px',
+                      height: '15px',
+                      accentColor: '#16A34A',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                    }}
+                  />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '6px',
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          color: textPrimary,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {emp.name}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: '9px',
+                          fontWeight: 800,
+                          padding: '2px 7px',
+                          borderRadius: '999px',
+                          background: emp.isAdmin
+                            ? 'rgba(139, 92, 246, 0.14)'
+                            : 'rgba(22, 163, 74, 0.12)',
+                          color: emp.isAdmin ? '#8B5CF6' : '#16A34A',
+                          border: `1px solid ${
+                            emp.isAdmin
+                              ? 'rgba(139, 92, 246, 0.35)'
+                              : 'rgba(22, 163, 74, 0.3)'
+                          }`,
+                          flexShrink: 0,
+                        }}
+                      >
+                        {emp.roleLabel}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        fontSize: '10px',
+                        color: textMuted,
+                        fontWeight: 600,
+                        marginTop: '1px',
+                      }}
+                    >
+                      {emp.employee_id || emp.roleLabel}
+                      {emp.department ? ` · ${emp.department}` : ''}
+                    </div>
+                  </div>
+                </label>
+              );
+            })
+          )}
+        </div>
+      </div>
+    );
+  };
 
   // ============================================
   // RENDER
@@ -704,6 +1083,60 @@ export const AdminProjects = () => {
             </button>
           </div>
 
+          {/* Assign Users Toggle Bar on Add Form */}
+          <div
+            style={{
+              marginTop: '10px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setShowAddAssignBox((v) => !v)}
+              style={{
+                background: 'none',
+                border: 'none',
+                padding: 0,
+                color: '#16A34A',
+                fontSize: '11.5px',
+                fontWeight: 800,
+                cursor: 'pointer',
+                fontFamily: THEME.font,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+              }}
+            >
+              👥 Assign Users:{' '}
+              <span
+                style={{
+                  padding: '2px 8px',
+                  borderRadius: '999px',
+                  background: 'rgba(22, 163, 74, 0.14)',
+                  color: '#16A34A',
+                  fontSize: '10.5px',
+                }}
+              >
+                {addAllEmployees
+                  ? `All (${employees.length})`
+                  : `${addSelectedIds.length} Selected`}
+              </span>{' '}
+              <span>{showAddAssignBox ? '▲' : '▼'}</span>
+            </button>
+          </div>
+
+          {showAddAssignBox &&
+            renderEmployeeSelector({
+              isAll: addAllEmployees,
+              setIsAll: setAddAllEmployees,
+              selectedIds: addSelectedIds,
+              setSelectedIds: setAddSelectedIds,
+              empSearch: addEmpSearch,
+              setEmpSearch: setAddEmpSearch,
+            })}
+
           {trimmedNew.length >= 2 && (
             <>
               {exactMatch && (
@@ -862,7 +1295,11 @@ export const AdminProjects = () => {
         <button
           type="button"
           onClick={() => setSortAsc((v) => !v)}
-          title={sortAsc ? 'Sorted A → Z (Click for Z → A)' : 'Sorted Z → A (Click for A → Z)'}
+          title={
+            sortAsc
+              ? 'Sorted A → Z (Click for Z → A)'
+              : 'Sorted Z → A (Click for A → Z)'
+          }
           style={{
             padding: '0 13px',
             borderRadius: THEME.radiusMd,
@@ -939,126 +1376,157 @@ export const AdminProjects = () => {
             </p>
           </div>
         ) : (
-          filtered.map((project) => (
-            <div
-              key={project.name}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '12px 14px',
-                marginBottom: '8px',
-                background: cardBg,
-                borderRadius: THEME.radiusMd,
-                border: `1px solid ${border}`,
-                boxShadow: cardShadow,
-              }}
-            >
+          filtered.map((project) => {
+            const assignMeta = getAssignmentSummary(project);
+            return (
               <div
+                key={project.name}
                 style={{
-                  width: '30px',
-                  height: '30px',
-                  borderRadius: '8px',
-                  background: 'rgba(22, 163, 74, 0.14)',
-                  color: '#16A34A',
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: '13px',
-                  fontWeight: 800,
-                  flexShrink: 0,
-                }}
-              >
-                📁
-              </div>
-              <div
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  fontSize: '12.5px',
-                  fontWeight: 700,
-                  color: textPrimary,
-                  wordBreak: 'break-word',
-                  lineHeight: 1.4,
-                }}
-              >
-                {project.name}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleCopyCode(project.name)}
-                title="Copy project code"
-                style={{
-                  width: '30px',
-                  height: '30px',
-                  borderRadius: '8px',
+                  gap: '8px',
+                  padding: '12px 14px',
+                  marginBottom: '8px',
+                  background: cardBg,
+                  borderRadius: THEME.radiusMd,
                   border: `1px solid ${border}`,
-                  background: surfaceBg,
-                  color: textSecondary,
-                  cursor: 'pointer',
-                  fontSize: '12px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: 0,
-                  flexShrink: 0,
+                  boxShadow: cardShadow,
                 }}
               >
-                📋
-              </button>
+                <div
+                  style={{
+                    width: '30px',
+                    height: '30px',
+                    borderRadius: '8px',
+                    background: 'rgba(22, 163, 74, 0.14)',
+                    color: '#16A34A',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '13px',
+                    fontWeight: 800,
+                    flexShrink: 0,
+                  }}
+                >
+                  📁
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      color: textPrimary,
+                      wordBreak: 'break-word',
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    {project.name}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openEdit(project)}
+                    title="Click to assign users to this project"
+                    style={{
+                      marginTop: '4px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      padding: '2px 8px',
+                      borderRadius: '999px',
+                      border: `1px solid ${
+                        assignMeta.isAll
+                          ? 'rgba(22, 163, 74, 0.3)'
+                          : 'rgba(59, 130, 246, 0.35)'
+                      }`,
+                      background: assignMeta.isAll
+                        ? 'rgba(22, 163, 74, 0.1)'
+                        : 'rgba(59, 130, 246, 0.12)',
+                      color: assignMeta.isAll ? '#16A34A' : '#3B82F6',
+                      fontSize: '10px',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      fontFamily: THEME.font,
+                    }}
+                  >
+                    👥 {assignMeta.label}
+                  </button>
+                </div>
 
-              <button
-                type="button"
-                onClick={() => openEdit(project)}
-                title="Edit"
-                disabled={busy}
-                style={{
-                  width: '30px',
-                  height: '30px',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(22, 163, 74, 0.35)',
-                  background: 'rgba(22, 163, 74, 0.12)',
-                  color: '#16A34A',
-                  cursor: busy ? 'not-allowed' : 'pointer',
-                  fontSize: '13px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: 0,
-                  flexShrink: 0,
-                  opacity: busy ? 0.5 : 1,
-                }}
-              >
-                ✏️
-              </button>
+                <button
+                  type="button"
+                  onClick={() => handleCopyCode(project.name)}
+                  title="Copy project code"
+                  style={{
+                    width: '30px',
+                    height: '30px',
+                    borderRadius: '8px',
+                    border: `1px solid ${border}`,
+                    background: surfaceBg,
+                    color: textSecondary,
+                    cursor: 'pointer',
+                    fontSize: '12px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: 0,
+                    flexShrink: 0,
+                  }}
+                >
+                  📋
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setDeleting(project)}
-                title="Delete"
-                disabled={busy}
-                style={{
-                  width: '30px',
-                  height: '30px',
-                  borderRadius: '8px',
-                  border: `1px solid ${THEME.red}40`,
-                  background: THEME.red + '12',
-                  color: THEME.red,
-                  cursor: busy ? 'not-allowed' : 'pointer',
-                  fontSize: '13px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  padding: 0,
-                  flexShrink: 0,
-                  opacity: busy ? 0.5 : 1,
-                }}
-              >
-                🗑️
-              </button>
-            </div>
-          ))
+                <button
+                  type="button"
+                  onClick={() => openEdit(project)}
+                  title="Edit & Assign Users"
+                  disabled={busy}
+                  style={{
+                    width: '30px',
+                    height: '30px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(22, 163, 74, 0.35)',
+                    background: 'rgba(22, 163, 74, 0.12)',
+                    color: '#16A34A',
+                    cursor: busy ? 'not-allowed' : 'pointer',
+                    fontSize: '13px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: 0,
+                    flexShrink: 0,
+                    opacity: busy ? 0.5 : 1,
+                  }}
+                >
+                  ✏️
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setDeleting(project)}
+                  title="Delete"
+                  disabled={busy}
+                  style={{
+                    width: '30px',
+                    height: '30px',
+                    borderRadius: '8px',
+                    border: `1px solid ${THEME.red}40`,
+                    background: THEME.red + '12',
+                    color: THEME.red,
+                    cursor: busy ? 'not-allowed' : 'pointer',
+                    fontSize: '13px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: 0,
+                    flexShrink: 0,
+                    opacity: busy ? 0.5 : 1,
+                  }}
+                >
+                  🗑️
+                </button>
+              </div>
+            );
+          })
         )}
       </div>
 
@@ -1210,7 +1678,7 @@ export const AdminProjects = () => {
         </div>
       )}
 
-      {/* EDIT MODAL */}
+      {/* EDIT & USER ASSIGNMENT MODAL */}
       {editing && (
         <div
           onClick={() => !busy && (setEditing(null), setEditName(''))}
@@ -1231,9 +1699,11 @@ export const AdminProjects = () => {
             style={{
               background: cardBg,
               borderRadius: THEME.radiusXl,
-              padding: '24px',
-              maxWidth: '420px',
+              padding: '22px',
+              maxWidth: '430px',
               width: '100%',
+              maxHeight: '90vh',
+              overflowY: 'auto',
               border: `1px solid ${border}`,
               boxShadow: '0 20px 60px rgba(2, 6, 23, 0.55)',
             }}
@@ -1243,11 +1713,25 @@ export const AdminProjects = () => {
                 fontSize: '17px',
                 fontWeight: 800,
                 color: textPrimary,
-                margin: '0 0 16px',
+                margin: '0 0 12px',
               }}
             >
-              ✏️ Edit Project Code
+              ✏️ Edit Project & Assign Users
             </h3>
+
+            <label
+              style={{
+                display: 'block',
+                fontSize: '10px',
+                fontWeight: 700,
+                color: textMuted,
+                textTransform: 'uppercase',
+                letterSpacing: '0.5px',
+                marginBottom: '6px',
+              }}
+            >
+              Project Code
+            </label>
 
             <input
               type="text"
@@ -1269,11 +1753,34 @@ export const AdminProjects = () => {
                 outline: 'none',
                 fontFamily: THEME.font,
                 boxSizing: 'border-box',
-                marginBottom: '16px',
+                marginBottom: '14px',
               }}
             />
 
-            <div style={{ display: 'flex', gap: '10px' }}>
+            <label
+              style={{
+                display: 'block',
+                fontSize: '10px',
+                fontWeight: 700,
+                color: textMuted,
+                textTransform: 'uppercase',
+                letterSpacing: '0.5px',
+                marginBottom: '2px',
+              }}
+            >
+              👥 Allowed Users for Attendance (All Roles)
+            </label>
+
+            {renderEmployeeSelector({
+              isAll: editAllEmployees,
+              setIsAll: setEditAllEmployees,
+              selectedIds: editSelectedIds,
+              setSelectedIds: setEditSelectedIds,
+              empSearch: editEmpSearch,
+              setEmpSearch: setEditEmpSearch,
+            })}
+
+            <div style={{ display: 'flex', gap: '10px', marginTop: '16px' }}>
               <button
                 type="button"
                 onClick={() => !busy && (setEditing(null), setEditName(''))}

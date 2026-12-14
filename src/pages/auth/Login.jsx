@@ -3,6 +3,7 @@
 // Vision Earth HRMS — Premium Login
 // Green gradient, decorative circles, Remember Me, WhatsApp contact admin.
 // ➕ Universal PWA Install Button (Always Visible)
+// ➕ Custom SMTP Email 3-Step OTP Forgot Password Modal
 //
 // 🔧 FIXES (v3 — production ready):
 //  1. Static import of DEMO_EMPLOYEES (no top-level await — safe for Vite build)
@@ -21,7 +22,7 @@
 // 14. Error banner has role="alert"
 // 15. Email trimmed on blur
 // 16. console.error only in DEV
-// 17. Forgot password link is a <button> (no URL hash pollution)
+// 17. Prominent Forgot Password pill button opens 3-step SMTP OTP reset modal
 // 18. Live lockout countdown via separate `now` state (ticks every 500ms)
 // ➕ 19. Universal PWA Install App button (handles iOS, already installed, and unsupported browsers)
 
@@ -39,6 +40,7 @@ import {
   login,
   DEMO_EMPLOYEES as DEMO_EMPLOYEES_IMPORT,
 } from '../../services/api';
+import ForgotPasswordOtpModal from '../../components/ForgotPasswordOtpModal';
 import { THEME, isDark } from '../../utils/designTokens';
 
 // ============================================
@@ -82,6 +84,9 @@ export const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
 
+  // ➕ Custom SMTP OTP Forgot Password Modal
+  const [showForgotOtpModal, setShowForgotOtpModal] = useState(false);
+
   // 🔧 FIX #5 — rate limiting
   const [failedAttempts, setFailedAttempts] = useState(0);
   const [lockUntil, setLockUntil] = useState(0);
@@ -114,45 +119,43 @@ export const Login = () => {
   // ➕ PWA INSTALL LOGIC & DETECTION
   // ============================================
   useEffect(() => {
-    // Detect iOS
     const userAgent = window.navigator.userAgent.toLowerCase();
     const isIOSDevice = /iphone|ipad|ipod/.test(userAgent);
     setIsIOS(isIOSDevice);
 
-    // Detect if already installed (standalone mode)
-    const isAppInstalled = 
-      window.matchMedia('(display-mode: standalone)').matches || 
+    const isAppInstalled =
+      window.matchMedia('(display-mode: standalone)').matches ||
       window.navigator.standalone === true;
     setIsStandalone(isAppInstalled);
 
     const handleBeforeInstallPrompt = (e) => {
-      // Prevent the mini-infobar from appearing on mobile
       e.preventDefault();
-      // Stash the event so it can be triggered later.
       setDeferredPrompt(e);
     };
 
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-
-    // If the app is already installed, we don't need the prompt
-    window.addEventListener('appinstalled', () => {
+    const handleAppInstalled = () => {
       setDeferredPrompt(null);
       setIsStandalone(true);
-    });
+    };
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
     };
   }, []);
 
   const handleInstallClick = async () => {
-    // 1. Check if already installed
     if (isStandalone) {
-      toast('App is already installed on your device!', { icon: '✅', duration: 4000 });
+      toast('App is already installed on your device!', {
+        icon: '✅',
+        duration: 4000,
+      });
       return;
     }
 
-    // 2. Handle iOS (no native prompt)
     if (isIOS) {
       toast(
         'Tap the Share icon (⎋) at the bottom of Safari, then tap "Add to Home Screen".',
@@ -161,11 +164,10 @@ export const Login = () => {
       return;
     }
 
-    // 3. Handle standard browsers (Chrome, Edge, Android)
     if (deferredPrompt) {
       deferredPrompt.prompt();
       const { outcome } = await deferredPrompt.userChoice;
-      
+
       if (outcome === 'accepted') {
         toast.success('App installed successfully!');
       } else {
@@ -175,7 +177,6 @@ export const Login = () => {
       return;
     }
 
-    // 4. Fallback for unsupported browsers
     toast(
       'Your browser does not support automatic installation. Please use the browser menu (⋮) and select "Install App" or "Add to Home Screen".',
       { duration: 6000, icon: 'ℹ️' }
@@ -183,13 +184,14 @@ export const Login = () => {
   };
 
   // ============================================
-  // 🔧 FIX #17 — dynamic WhatsApp URL builder
+  // 🔧 FIX #17 — dynamic WhatsApp URL builder + OTP Modal trigger
   // ============================================
   const buildWhatsAppUrl = useCallback(
     (issueHint = '') => {
-      const body = WHATSAPP_TEMPLATE
-        .replace('{EMAIL}', (email || '').trim() || '(not typed yet)')
-        .replace('{ISSUE}', issueHint || '(describe your issue)');
+      const body = WHATSAPP_TEMPLATE.replace(
+        '{EMAIL}',
+        (email || '').trim() || '(not typed yet)'
+      ).replace('{ISSUE}', issueHint || '(describe your issue)');
       return `https://wa.me/${ADMIN_WHATSAPP}?text=${encodeURIComponent(body)}`;
     },
     [email]
@@ -204,11 +206,7 @@ export const Login = () => {
   };
 
   const handleForgotPassword = () => {
-    window.open(
-      buildWhatsAppUrl('Forgot password — please reset my account'),
-      '_blank',
-      'noopener,noreferrer'
-    );
+    setShowForgotOtpModal(true);
   };
 
   // ============================================
@@ -255,10 +253,8 @@ export const Login = () => {
   const handleLogin = async (e) => {
     e.preventDefault();
 
-    // 🔧 FIX #11 — block double-submit
     if (submittingRef.current) return;
 
-    // Block while locked out
     if (isLockedOut) {
       setError(
         `Too many failed attempts. Try again in ${secondsRemaining}s.`
@@ -279,7 +275,6 @@ export const Login = () => {
     setError('');
 
     try {
-      // Persist / clear remembered email
       try {
         if (rememberMe) {
           localStorage.setItem('ve_login_email', trimmedEmail);
@@ -290,7 +285,6 @@ export const Login = () => {
         /* ignore */
       }
 
-      // 🔧 FIX #2 — demo path (only when DEMO_MODE is true)
       if (DEMO_MODE && DEMO_EMPLOYEES.length > 0) {
         const found = DEMO_EMPLOYEES.find(
           (emp) =>
@@ -302,15 +296,13 @@ export const Login = () => {
           const { password: _pw, ...userData } = found;
           authLogin({ ...userData, is_active: true });
           toast.success('Welcome back, ' + userData.name + '!');
-          return; // 🔧 FIX #4 — useEffect handles redirect
+          return;
         }
       }
 
-      // Real API login
       const result = await login(trimmedEmail, rawPassword);
 
       if (result?.ok && result?.employee) {
-        // 🔧 FIX #3 — respect is_active from DB
         if (result.employee.is_active === false) {
           setError(
             'Your account has been deactivated. Please contact your admin.'
@@ -344,9 +336,7 @@ export const Login = () => {
         };
         authLogin(userData);
         toast.success('Welcome back, ' + userData.name + '!');
-        // 🔧 FIX #4 — useEffect handles navigation
       } else {
-        // 🔧 FIX #5 — track failed attempts + lockout
         const next = failedAttempts + 1;
         setFailedAttempts(next);
 
@@ -369,7 +359,6 @@ export const Login = () => {
         }
       }
     } catch (err) {
-      // 🔧 FIX #16 — quiet in production
       if (import.meta.env.DEV) {
         console.error('Login error:', err);
       }
@@ -377,7 +366,6 @@ export const Login = () => {
         setError('Login failed. Please try again.');
       }
     } finally {
-      // 🔧 FIX #12 — prevent setState-after-unmount
       if (mountedRef.current) {
         setLoading(false);
       }
@@ -401,7 +389,6 @@ export const Login = () => {
 
   const isFormDisabled = loading || isLockedOut;
 
-  // Determine button text based on device state
   let installBtnText = 'Install App';
   if (isStandalone) installBtnText = 'App Installed';
   else if (isIOS && !deferredPrompt) installBtnText = 'How to Install on iOS';
@@ -769,28 +756,34 @@ export const Login = () => {
                 </button>
               </div>
 
-              {/* 🔧 FIX #17 — Forgot password as button */}
+              {/* 🔧 FIX #17 — High-Contrast Forgot Password Pill Button */}
               <div
                 style={{
-                  textAlign: 'right',
-                  marginTop: '6px',
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  marginTop: '8px',
                 }}
               >
                 <button
                   type="button"
                   onClick={handleForgotPassword}
                   style={{
-                    background: 'none',
-                    border: 'none',
-                    padding: 0,
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    color: THEME.primary,
+                    background: dark
+                      ? 'rgba(22, 163, 74, 0.14)'
+                      : '#F0FDF4',
+                    border: `1px solid ${
+                      dark ? 'rgba(74, 222, 128, 0.3)' : '#BBF7D0'
+                    }`,
+                    borderRadius: '8px',
+                    padding: '5px 10px',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    color: dark ? '#4ADE80' : '#15803D',
                     cursor: 'pointer',
                     fontFamily: THEME.font,
                   }}
                 >
-                  Forgot password?
+                  🔑 Forgot Password?
                 </button>
               </div>
             </div>
@@ -1101,6 +1094,18 @@ export const Login = () => {
           </p>
         </div>
       </div>
+
+      {/* CUSTOM SMTP 3-STEP OTP FORGOT PASSWORD MODAL */}
+      <ForgotPasswordOtpModal
+        isOpen={showForgotOtpModal}
+        onClose={() => setShowForgotOtpModal(false)}
+        initialEmail={email}
+        onPasswordUpdated={(updatedEmail) => {
+          setEmail(updatedEmail);
+          setPassword('');
+          setError('');
+        }}
+      />
     </div>
   );
 };

@@ -2,7 +2,7 @@
 //
 // Vision Earth HRMS — Premium Attendance Form Modal
 // Used for: normal check-out, forgotten check-out resolution.
-// Feature: searchable project dropdown with matched-text highlighting.
+// Feature: searchable project dropdown filtered to projects assigned to the employee.
 // Reporting Location: free-text input (no dropdown).
 //
 // ✅ Submit is locked until the check-out location (GPS) is captured.
@@ -15,6 +15,7 @@
 //
 // ✅ FIX: ping count uses record.employee_id (not the session user)
 // ✅ FIX: file validation cleans up stale preview on reject
+// ✅ FIX: hardened assigned_employee_ids filter (JSON string + multi-ID normalization)
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import toast from 'react-hot-toast';
@@ -95,14 +96,18 @@ export const AttendanceFormModal = ({
   const hasScreenshot = !!screenshotFile;
 
   // ============================================
-  // LOAD PROJECTS
+  // LOAD ASSIGNED PROJECTS FOR THIS EMPLOYEE
   // ============================================
   useEffect(() => {
     const load = async () => {
       try {
+        const candidateIds = [record?.employee_id, user?.id, user?.auth_id]
+          .filter((v) => v != null && v !== '')
+          .map((v) => String(v).trim());
+
         const projRes = await supabase
           .from('projects')
-          .select('name')
+          .select('name, assigned_employee_ids')
           .order('name');
 
         if (projRes.error) {
@@ -111,8 +116,27 @@ export const AttendanceFormModal = ({
           setProjects([]);
         } else {
           const projNames = (projRes.data || [])
-            .map((p) => p.name)
-            .filter(Boolean);
+            .filter((p) => {
+              if (!p?.name) return false;
+
+              let assigned = p.assigned_employee_ids;
+              if (typeof assigned === 'string') {
+                try {
+                  assigned = JSON.parse(assigned);
+                } catch {
+                  assigned = null;
+                }
+              }
+
+              // null or undefined = assigned to All Users
+              if (assigned === null || assigned === undefined) return true;
+              if (!Array.isArray(assigned)) return false;
+              if (assigned.length === 0 || candidateIds.length === 0) return false;
+
+              const normalizedAssigned = assigned.map((id) => String(id).trim());
+              return candidateIds.some((cid) => normalizedAssigned.includes(cid));
+            })
+            .map((p) => p.name);
           setProjects(projNames);
         }
       } catch (err) {
@@ -121,7 +145,7 @@ export const AttendanceFormModal = ({
       }
     };
     if (isOpen) load();
-  }, [isOpen]);
+  }, [isOpen, record, user]);
 
   // ============================================
   // FETCH PING COUNT FOR THE RECORD'S DATE
@@ -1193,8 +1217,10 @@ export const AttendanceFormModal = ({
                   }}
                   placeholder={
                     projects.length
-                      ? `Search from ${projects.length} projects...`
-                      : 'Loading projects...'
+                      ? `Search from ${projects.length} assigned project${
+                          projects.length === 1 ? '' : 's'
+                        }...`
+                      : 'No projects assigned to you'
                   }
                   style={{
                     width: '100%',
@@ -1266,7 +1292,9 @@ export const AttendanceFormModal = ({
                             fontStyle: 'italic',
                           }}
                         >
-                          No projects match "{query}"
+                          {projects.length === 0
+                            ? 'No projects assigned to your account. Contact Admin.'
+                            : `No projects match "${query}"`}
                         </div>
                       );
                     }
